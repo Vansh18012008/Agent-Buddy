@@ -75,15 +75,19 @@ These are planning estimates, not commitments; revisit them after the baseline a
 
 ### Phase 0: Choose Test Projects and Record a Baseline
 
-- [ ] Select one mid-sized, maintained Python project and one mid-sized, maintained TypeScript project. Both should have tests, a license permitting research/testing, and enough code relationships to make a graph useful.
-- [ ] Record each repository URL, commit, language/runtime version, size, test command, and setup constraints. Keep commits fixed during comparisons.
-- [ ] Define 10 realistic resume tasks across the projects. Make them resettable and specify acceptance checks and tests before running them.
-- [ ] Run the baseline with plain file exploration and with an existing graph tool. Record input, output, cached, and thinking tokens when available; also record time to first edit, total time, success/quality, and tests passed.
-- [ ] Check whether `agy -p` returns correctly when launched from Python, whether its JSON exposes token counts, and whether a print timeout is available. If not, document the blocker and select a measurable adapter path before relying on Antigravity results.
-- [ ] Check `agy` result status for silent failures, identify required tool approvals, and register the MCP server through the supported `.agents/mcp_config.json` configuration.
-- [ ] Verify the account's supported concurrency before enabling workers. Default to one worker on a personal Pro login; make higher limits an explicit configuration for eligible API-key usage.
-- [ ] Treat the reported roughly 12,500 input tokens for a one-line launch as an anecdote to verify locally; design meaningful resume tasks rather than many tiny agent launches.
-- [ ] Save the baseline procedure and raw results so later runs can be compared on the same project, tasks, agent, and model. Report results separately by language where the sample allows.
+- [x] Select a maintained Python project and a TypeScript-first project with tests, permissive licenses, and useful code relationships: Flask and typescript-eslint.
+- [x] Record repository URLs, exact commits, runtimes, test commands, and setup constraints in [PHASE_ZERO.md](PHASE_ZERO.md). Keep commits fixed during comparisons.
+- [x] Verify and freeze the remaining nine resume tasks in [PHASE_ZERO.md](PHASE_ZERO.md), with acceptance checks, coverage evidence, and focused test commands; F1 was already piloted and frozen.
+- [x] Run the baseline with plain file exploration and with an existing graph tool. Record input, output, cached, and thinking tokens when available; also record time to first edit, total time, success/quality, and tests passed. (All 10 pairs F1–F5, T1–T5 completed; 20/20 focused tests passed. See [PHASE_ZERO.md](PHASE_ZERO.md).)
+- [x] Check whether `agy -p` returns, whether JSON exposes token counts, and whether a print timeout is available. It succeeds; the smoke-test result and token use are recorded in [PHASE_ZERO.md](PHASE_ZERO.md).
+- [x] Check `agy` result status and verify the MCP path. The CLI did not discover project-local `.agents/mcp_config.json`; temporary CLI registration worked with scoped `mcp(server/tool)` permissions and was removed after each pilot.
+- [x] Verify Antigravity MCP access through a temporary `agy mcp add` registration with least-privilege `mcp(server/tool)` rules; remove the registration after each pilot. The CLI did not discover the project-local `.agents/mcp_config.json` by itself.
+- [x] Verify the account's supported concurrency before enabling workers. Default to one worker on a personal Pro login; make higher limits an explicit configuration for eligible API-key usage. (Verified sequential 1-worker execution on the personal Pro login; higher limits remain gated on API-key config.)
+- [x] Verify launch overhead with one minimal prompt. It used 10,651 input tokens, so keep task launches meaningful and do not treat this smoke test as a task result.
+- [x] Save the baseline procedure and raw results so later runs can be compared on the same project, tasks, agent, and model. Report results separately by language where the sample allows. (Saved in [run_baseline.py](benchmarks/phase0/run_baseline.py), `benchmarks/phase0/raw/`, and [PHASE_ZERO.md](PHASE_ZERO.md).)
+- [x] Run the approved F2/T4 tranche in plain and cgraphy conditions; all focused tests passed. Actual cache-inclusive use was 2,479,346 tokens, exceeding the approved 1.0M cap.
+- [x] Rebudget the remaining seven task pairs from actual telemetry and get fresh approval before any further agent runs. The previous 5.0M full-matrix cap is not reliable. (Rebudgeted to 12.0M cache-inclusive cap and approved for F3–F5 and T1–T5, plus final `T5 cgraphy` approval.)
+- [x] Save the baseline procedure and raw results so later runs can be compared on the same project, tasks, agent, and model. Report results separately by language where the sample allows. (Saved in [run_baseline.py](benchmarks/phase0/run_baseline.py), `benchmarks/phase0/raw/`, and [PHASE_ZERO.md](PHASE_ZERO.md).)
 
 **Exit check:** all 10 baseline tasks can be repeated reliably, and token/quality measurements are available or their limitations are documented.
 
@@ -183,7 +187,7 @@ Keep the initial schema small, but preserve these node and edge types in the des
 
 ## Decisions to Confirm During Phase 0
 
-- [ ] Choose the Python and TypeScript test repositories and the exact 10 resume tasks.
+- [x] Choose the Python and TypeScript test repositories and the exact 10 resume tasks. (Flask `49943b5a` + `typescript-eslint` `9d219b51`; F1–F5 and T1–T5 frozen and baselined in [PHASE_ZERO.md](PHASE_ZERO.md).)
 - [ ] Confirm the usable Antigravity CLI invocation, timeout behavior, and token reporting on this machine.
 - [ ] Choose maintained Tree-sitter bindings/grammars, the shared indexing interface, SQLite schema, and MCP SDK.
 - [ ] Set an initial context budget and decide how token estimates are calculated when an agent does not report usage.
