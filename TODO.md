@@ -119,13 +119,13 @@ These are planning estimates, not commitments; revisit them after the baseline a
 
 ### Phase 3: Expose Task Context Through MCP
 
-- [ ] Implement an MCP server with tools for task context and saving a note. Keep the storage and retrieval logic usable without MCP.
-- [ ] Implement `context(task, budget)`: match task text to names and notes to find seed nodes, then use personalized PageRank over relevant graph relationships to rank the neighborhood.
-- [ ] Return relevant signatures and fresh notes first; include full code only for likely edit sites and only within budget.
-- [ ] Include related tests and constraining decisions when relevant; stop retrieval at the context budget and report what was omitted.
-- [ ] Make staleness, uncertainty, omitted results, and fallback guidance explicit in responses.
-- [ ] Configure the server for the selected agent and test a complete cycle: ask for context, perform a task, save a note, change code, and request context again.
-- [ ] Implement the Antigravity adapter first if the CLI feasibility check passes; implement Copilot next using its supported invocation path. Defer other adapters until they can be tested directly.
+- [x] Implement an MCP server with tools for task context and saving a note. Keep the storage and retrieval logic usable without MCP. (`agent_buddy/mcp_server.py`, `agent_buddy/retrieval.py`)
+- [x] Implement `context(task, budget)`: match task text to names and notes to find seed nodes, then use personalized PageRank over relevant graph relationships to rank the neighborhood. (`agent_buddy/retrieval.py`)
+- [x] Return relevant signatures and fresh notes first; include full code only for likely edit sites and only within budget.
+- [x] Include related tests and constraining decisions when relevant; stop retrieval at the context budget and report what was omitted.
+- [x] Make staleness, uncertainty, omitted results, and fallback guidance explicit in responses.
+- [x] Configure the server for the selected agent and test a complete cycle: ask for context, perform a task, save a note, change code, and request context again. (Verified via in-memory MCP cycle in `tests/test_mcp_and_retrieval.py` and live `agy mcp add` smoke check in [PHASE_THREE.md](PHASE_THREE.md).)
+- [x] Implement the Antigravity adapter first if the CLI feasibility check passes; implement Copilot next using its supported invocation path. Defer other adapters until they can be tested directly. (`agent_buddy/adapters.py`)
 
 **Exit check:** an agent can retrieve useful, budget-limited context and save knowledge that is correctly refreshed or flagged after edits.
 

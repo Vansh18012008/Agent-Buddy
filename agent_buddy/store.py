@@ -126,7 +126,7 @@ class GraphStore:
             (str(SCHEMA_VERSION),),
         )
         cur.execute(
-            "INSERT OR REPLACE INTO metadata(key, value) VALUES ('repo_id', ?)",
+            "INSERT OR IGNORE INTO metadata(key, value) VALUES ('repo_id', ?)",
             (self.repo_id,),
         )
         self.conn.commit()

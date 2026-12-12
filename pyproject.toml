@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agent-buddy"
+version = "0.1.0"
+description = "Language-independent code graph memory and coordination layer for coding agents"
+requires-python = ">=3.11"
+dependencies = [
+  "tree-sitter>=0.25",
+  "tree-sitter-python>=0.23",
+  "tree-sitter-javascript>=0.23",
+  "tree-sitter-typescript>=0.23",
+  "mcp>=1.2,<2.0",
+]
+
+[project.scripts]
+agent-buddy = "agent_buddy.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["agent_buddy*"]

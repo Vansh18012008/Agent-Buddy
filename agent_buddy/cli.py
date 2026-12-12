@@ -8,8 +8,10 @@ import sys
 from pathlib import Path
 
 from agent_buddy.indexer import CodeIndexer
+from agent_buddy.mcp_server import serve_stdio
 from agent_buddy.models import NoteStatus
 from agent_buddy.notes import NoteManager
+from agent_buddy.retrieval import ContextRetriever
 from agent_buddy.store import GraphStore
 
 
@@ -72,6 +74,16 @@ def main(argv: list[str] | None = None) -> int:
     p_dl.add_argument("db", type=Path, help="SQLite DB path")
     p_dl.add_argument("--target", default=None, help="Filter by target_id")
 
+    p_ctx = sub.add_parser("context", help="Retrieve budget-limited task context without MCP.")
+    p_ctx.add_argument("repo", type=Path, help="Repository root path")
+    p_ctx.add_argument("task", help="Task description")
+    p_ctx.add_argument("--db", type=Path, default=None, help="SQLite DB path")
+    p_ctx.add_argument("--budget", type=int, default=4000, help="Approximate token budget")
+
+    p_srv = sub.add_parser("serve", help="Run the stdio MCP server for a repository.")
+    p_srv.add_argument("repo", type=Path, help="Repository root path")
+    p_srv.add_argument("--db", type=Path, default=None, help="SQLite DB path")
+
     args = parser.parse_args(argv)
 
     if args.command == "index":
@@ -90,6 +102,21 @@ def main(argv: list[str] | None = None) -> int:
             store.close()
         return 0
 
+    if args.command == "serve":
+        serve_stdio(repo_root=args.repo, db_path=args.db)
+        return 0
+
+    if args.command == "context":
+        repo_root = args.repo.resolve()
+        db_path = (args.db or _default_db_path(repo_root)).resolve()
+        store = GraphStore(db_path, repo_id=repo_root.name)
+        try:
+            ctx = ContextRetriever(store, repo_root).get_context(args.task, budget=args.budget)
+            print(json.dumps(ctx, indent=2))
+        finally:
+            store.close()
+        return 0
+
     if args.command == "inspect":
         store = GraphStore(args.db.resolve(), repo_id="inspect")
         try:
@@ -100,6 +127,21 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 print("Provide --file or --symbol", file=sys.stderr)
                 return 2
+        finally:
+            store.close()
+        return 0
+
+    if args.command == "serve":
+        serve_stdio(repo_root=args.repo, db_path=args.db)
+        return 0
+
+    if args.command == "context":
+        repo_root = args.repo.resolve()
+        db_path = (args.db or _default_db_path(repo_root)).resolve()
+        store = GraphStore(db_path, repo_id=repo_root.name)
+        try:
+            ctx = ContextRetriever(store, repo_root).get_context(args.task, budget=args.budget)
+            print(json.dumps(ctx, indent=2))
         finally:
             store.close()
         return 0
