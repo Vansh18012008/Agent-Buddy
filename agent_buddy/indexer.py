@@ -1,0 +1,405 @@
+"""Project walker, incremental indexer, and cross-file edge resolver."""
+
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath
+from typing import Iterable
+
+from agent_buddy.models import (
+    Confidence,
+    EdgeKind,
+    EdgeRecord,
+    NodeKind,
+    file_node_id,
+    sha256_bytes,
+)
+from agent_buddy.notes import NoteManager
+from agent_buddy.plugins.base import LanguagePlugin
+from agent_buddy.plugins.jsts_plugin import JavaScriptTypeScriptPlugin
+from agent_buddy.plugins.python_plugin import PythonPlugin
+from agent_buddy.store import GraphStore
+
+DEFAULT_EXCLUDE_DIRS: frozenset[str] = frozenset(
+    {
+        ".git",
+        ".hg",
+        ".svn",
+        ".venv",
+        "venv",
+        "env",
+        "node_modules",
+        "__pycache__",
+        ".pytest_cache",
+        ".mypy_cache",
+        ".ruff_cache",
+        "dist",
+        "build",
+        "coverage",
+        ".next",
+        ".turbo",
+        ".agent-buddy",
+    }
+)
+
+
+@dataclass(frozen=True)
+class IndexReport:
+    """Summary of an indexing run."""
+
+    repo_root: str
+    db_path: str
+    total_files_seen: int
+    parsed_files: int
+    skipped_unchanged: int
+    deleted_files: int
+    edges_written: int
+
+
+class CodeIndexer:
+    """Walks a repository, runs language plugins, and updates GraphStore."""
+
+    def __init__(
+        self,
+        plugins: Iterable[LanguagePlugin] | None = None,
+        exclude_dirs: Iterable[str] | None = None,
+    ) -> None:
+        self.plugins: list[LanguagePlugin] = list(
+            plugins or [PythonPlugin(), JavaScriptTypeScriptPlugin()]
+        )
+        self._ext_map: dict[str, LanguagePlugin] = {}
+        for plugin in self.plugins:
+            for ext in plugin.extensions:
+                self._ext_map[ext.lower()] = plugin
+        self.exclude_dirs = DEFAULT_EXCLUDE_DIRS | frozenset(exclude_dirs or ())
+
+    def _iter_source_files(self, repo_root: Path) -> list[tuple[str, Path, LanguagePlugin]]:
+        matched: list[tuple[str, Path, LanguagePlugin]] = []
+        for dirpath, dirnames, filenames in os.walk(repo_root, topdown=True):
+            dirnames[:] = sorted(
+                d for d in dirnames if d not in self.exclude_dirs and not d.startswith(".tox")
+            )
+            for fname in sorted(filenames):
+                ext = Path(fname).suffix.lower()
+                plugin = self._ext_map.get(ext)
+                if plugin is None:
+                    continue
+                full_path = Path(dirpath) / fname
+                rel_path = full_path.relative_to(repo_root).as_posix()
+                matched.append((rel_path, full_path, plugin))
+        return matched
+
+    def index(
+        self,
+        repo_root: Path,
+        db_path: Path,
+        *,
+        full: bool = False,
+        repo_id: str | None = None,
+    ) -> IndexReport:
+        repo_root = repo_root.resolve()
+        rid = repo_id or f"{repo_root.name}:{sha256_bytes(str(repo_root).encode())[:12]}"
+        store = GraphStore(db_path=db_path, repo_id=rid)
+        try:
+            existing_hashes = {} if full else store.get_file_hashes()
+            if full:
+                for old_path in list(store.get_file_hashes().keys()):
+                    store.delete_file_records(old_path)
+
+            source_files = self._iter_source_files(repo_root)
+            seen_paths = {rel for rel, _, _ in source_files}
+            deleted_paths = sorted(set(existing_hashes.keys()) - seen_paths)
+
+            old_node_hashes = {
+                r["id"]: r["content_hash"]
+                for r in store.conn.execute(
+                    "SELECT id, content_hash FROM nodes WHERE kind IN ('File', 'Symbol')"
+                ).fetchall()
+            }
+
+            for dpath in deleted_paths:
+                store.delete_file_records(dpath)
+
+            parsed_count = 0
+            skipped_count = 0
+            contains_edges: list[EdgeRecord] = []
+
+            for rel_path, full_path, plugin in source_files:
+                try:
+                    raw_bytes = full_path.read_bytes()
+                except OSError:
+                    continue
+                content_hash = sha256_bytes(raw_bytes)
+                if not full and existing_hashes.get(rel_path) == content_hash:
+                    skipped_count += 1
+                    continue
+
+                result = plugin.parse_file(rel_path, raw_bytes)
+                store.upsert_parsed_file(result)
+                parsed_count += 1
+
+                f_id = file_node_id(rel_path)
+                for sym in result.symbols:
+                    parent = sym.parent_node_id or f_id
+                    contains_edges.append(
+                        EdgeRecord(
+                            source_id=parent,
+                            target_id=sym.node_id,
+                            kind=EdgeKind.CONTAINS,
+                            confidence=Confidence.EXACT,
+                            file_path=rel_path,
+                            line=sym.start_line,
+                        )
+                    )
+                for tst in result.tests:
+                    contains_edges.append(
+                        EdgeRecord(
+                            source_id=f_id,
+                            target_id=tst.node_id,
+                            kind=EdgeKind.CONTAINS,
+                            confidence=Confidence.EXACT,
+                            file_path=rel_path,
+                            line=tst.start_line,
+                        )
+                    )
+
+            # Rebuild derived edges (contains for skipped files are preserved if we only clear non-contains,
+            # or simpler: rebuild all derived edges from nodes table!)
+            if parsed_count > 0 or deleted_paths or full:
+                edges = self._build_all_edges(store)
+                store.clear_derived_edges()
+                store.insert_edges(edges)
+                edges_written = len(edges)
+            else:
+                edges_written = 0
+
+            new_node_hashes = {
+                r["id"]: r["content_hash"]
+                for r in store.conn.execute(
+                    "SELECT id, content_hash FROM nodes WHERE kind IN ('File', 'Symbol')"
+                ).fetchall()
+            }
+            extra_changed = {
+                nid
+                for nid, old_h in old_node_hashes.items()
+                if nid not in new_node_hashes or new_node_hashes[nid] != old_h
+            }
+            NoteManager(store).reconcile_freshness(extra_changed_targets=extra_changed)
+
+            store.commit()
+            return IndexReport(
+                repo_root=str(repo_root),
+                db_path=str(db_path),
+                total_files_seen=len(source_files),
+                parsed_files=parsed_count,
+                skipped_unchanged=skipped_count,
+                deleted_files=len(deleted_paths),
+                edges_written=edges_written,
+            )
+        finally:
+            store.close()
+
+    def _build_all_edges(self, store: GraphStore) -> list[EdgeRecord]:
+        nodes = store.get_all_nodes_for_linking()
+        file_nodes: dict[str, dict] = {}
+        symbols_by_file: dict[str, dict[str, str]] = {}
+        symbols_by_name: dict[str, list[tuple[str, str]]] = {}
+        test_nodes: dict[str, dict] = {}
+        edges: list[EdgeRecord] = []
+
+        for n in nodes:
+            if n["kind"] == NodeKind.FILE.value:
+                file_nodes[n["file_path"]] = n
+            elif n["kind"] == NodeKind.SYMBOL.value:
+                symbols_by_file.setdefault(n["file_path"], {})[n["name"]] = n["id"]
+                symbols_by_file[n["file_path"]][n["qualified_name"]] = n["id"]
+                symbols_by_name.setdefault(n["name"], []).append((n["id"], n["file_path"]))
+            elif n["kind"] == NodeKind.TEST.value:
+                test_nodes[n["id"]] = n
+
+        # Reconstruct contains edges from symbol/test hierarchy
+        for n in nodes:
+            if n["kind"] in {NodeKind.SYMBOL.value, NodeKind.TEST.value}:
+                f_id = file_node_id(n["file_path"])
+                parent_id = f_id
+                qname = n["qualified_name"]
+                if "." in qname and n["kind"] == NodeKind.SYMBOL.value:
+                    parent_qname = qname.rsplit(".", 1)[0]
+                    parent_id = symbols_by_file.get(n["file_path"], {}).get(parent_qname, f_id)
+                edges.append(
+                    EdgeRecord(
+                        source_id=parent_id,
+                        target_id=n["id"],
+                        kind=EdgeKind.CONTAINS,
+                        confidence=Confidence.EXACT,
+                        file_path=n["file_path"],
+                        line=n["start_line"] or 0,
+                    )
+                )
+
+        all_file_paths = set(file_nodes.keys())
+
+        for fpath, fnode in file_nodes.items():
+            extra = json.loads(fnode["extra_json"] or "{}")
+            lang = extra.get("language", "")
+            is_test_file = bool(extra.get("is_test_file", False))
+            f_id = fnode["id"]
+            imported_target_files: list[str] = []
+
+            for imp in extra.get("imports", []):
+                target_file = self._resolve_import(fpath, lang, imp, all_file_paths)
+                if target_file is not None:
+                    imported_target_files.append(target_file)
+                    edges.append(
+                        EdgeRecord(
+                            source_id=f_id,
+                            target_id=file_node_id(target_file),
+                            kind=EdgeKind.IMPORTS,
+                            confidence=Confidence.EXACT,
+                            target_raw=imp["module_spec"],
+                            file_path=fpath,
+                            line=imp.get("line", 0),
+                        )
+                    )
+                else:
+                    edges.append(
+                        EdgeRecord(
+                            source_id=f_id,
+                            target_id=None,
+                            kind=EdgeKind.IMPORTS,
+                            confidence=Confidence.UNKNOWN,
+                            target_raw=imp["module_spec"],
+                            file_path=fpath,
+                            line=imp.get("line", 0),
+                        )
+                    )
+
+            for call in extra.get("calls", []):
+                caller_id = call["caller_node_id"]
+                callee = call["callee_name"]
+                line = call.get("line", 0)
+                if call.get("is_dynamic"):
+                    edges.append(
+                        EdgeRecord(
+                            source_id=caller_id,
+                            target_id=None,
+                            kind=EdgeKind.CALLS,
+                            confidence=Confidence.UNKNOWN,
+                            target_raw=call.get("target_raw") or callee,
+                            file_path=fpath,
+                            line=line,
+                        )
+                    )
+                    continue
+
+                target_id, conf = self._resolve_call(
+                    fpath, callee, imported_target_files, symbols_by_file, symbols_by_name
+                )
+                edges.append(
+                    EdgeRecord(
+                        source_id=caller_id,
+                        target_id=target_id,
+                        kind=EdgeKind.CALLS,
+                        confidence=conf,
+                        target_raw=callee,
+                        file_path=fpath,
+                        line=line,
+                    )
+                )
+
+                if is_test_file and caller_id in test_nodes and target_id is not None:
+                    edges.append(
+                        EdgeRecord(
+                            source_id=caller_id,
+                            target_id=target_id,
+                            kind=EdgeKind.TESTS,
+                            confidence=conf,
+                            target_raw=callee,
+                            file_path=fpath,
+                            line=line,
+                        )
+                    )
+
+        return edges
+
+    def _resolve_import(
+        self,
+        source_file: str,
+        language: str,
+        imp: dict,
+        all_files: set[str],
+    ) -> str | None:
+        spec = imp.get("module_spec", "")
+        if not spec and not imp.get("is_relative"):
+            return None
+
+        src_dir = PurePosixPath(source_file).parent
+        if language == "python":
+            if imp.get("is_relative"):
+                level = max(1, int(imp.get("relative_level", 1)))
+                base = src_dir
+                for _ in range(level - 1):
+                    base = base.parent
+                rel_mod = spec.replace(".", "/") if spec else ""
+                candidate_base = base / rel_mod if rel_mod else base
+                for cand in (
+                    f"{candidate_base.as_posix()}.py",
+                    f"{(candidate_base / '__init__.py').as_posix()}",
+                ):
+                    norm = os.path.normpath(cand).replace("\\", "/")
+                    if norm in all_files:
+                        return norm
+                return None
+
+            mod_path = spec.replace(".", "/")
+            for prefix in ("", "src/"):
+                for suffix in (".py", "/__init__.py"):
+                    cand = f"{prefix}{mod_path}{suffix}"
+                    if cand in all_files:
+                        return cand
+            return None
+
+        # JS / TS relative imports
+        if imp.get("is_relative"):
+            joined = PurePosixPath(os.path.normpath((src_dir / spec).as_posix()))
+            jstr = joined.as_posix()
+            for ext in ("", ".ts", ".tsx", ".mts", ".js", ".jsx", ".mjs", "/index.ts", "/index.tsx", "/index.js"):
+                cand = f"{jstr}{ext}"
+                if cand in all_files:
+                    return cand
+        return None
+
+    def _resolve_call(
+        self,
+        source_file: str,
+        callee: str,
+        imported_files: list[str],
+        symbols_by_file: dict[str, dict[str, str]],
+        symbols_by_name: dict[str, list[tuple[str, str]]],
+    ) -> tuple[str | None, Confidence]:
+        if not callee:
+            return None, Confidence.UNKNOWN
+
+        # 1. Exact match in same file
+        local_map = symbols_by_file.get(source_file, {})
+        if callee in local_map:
+            return local_map[callee], Confidence.EXACT
+
+        short_name = callee.split(".")[-1]
+        if callee.startswith(("self.", "this.")) and short_name in local_map:
+            return local_map[short_name], Confidence.EXACT
+
+        # 2. Match in directly imported files
+        for imp_file in imported_files:
+            imp_map = symbols_by_file.get(imp_file, {})
+            if short_name in imp_map:
+                return imp_map[short_name], Confidence.EXACT
+
+        # 3. Unique global name match -> heuristic
+        candidates = symbols_by_name.get(short_name, [])
+        if len(candidates) == 1:
+            return candidates[0][0], Confidence.HEURISTIC
+
+        return None, Confidence.UNKNOWN

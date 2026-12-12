@@ -1,0 +1,372 @@
+"""SQLite persistence layer for the typed property graph."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import time
+from pathlib import Path
+from typing import Any
+
+from agent_buddy.models import (
+    Confidence,
+    DecisionRecord,
+    EdgeKind,
+    EdgeRecord,
+    NodeKind,
+    NoteRecord,
+    NoteStatus,
+    ParseResult,
+    file_node_id,
+)
+
+SCHEMA_VERSION = 2
+
+SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS metadata (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS files (
+    file_path TEXT PRIMARY KEY,
+    language TEXT NOT NULL,
+    content_hash TEXT NOT NULL,
+    has_syntax_errors INTEGER NOT NULL DEFAULT 0,
+    is_test_file INTEGER NOT NULL DEFAULT 0,
+    indexed_at REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS nodes (
+    id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,
+    name TEXT NOT NULL,
+    qualified_name TEXT NOT NULL,
+    symbol_kind TEXT,
+    signature TEXT,
+    file_path TEXT NOT NULL,
+    start_line INTEGER,
+    end_line INTEGER,
+    content_hash TEXT,
+    extra_json TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_nodes_file ON nodes(file_path);
+CREATE INDEX IF NOT EXISTS idx_nodes_kind ON nodes(kind);
+CREATE INDEX IF NOT EXISTS idx_nodes_name ON nodes(name);
+CREATE INDEX IF NOT EXISTS idx_nodes_qname ON nodes(qualified_name);
+
+CREATE TABLE IF NOT EXISTS edges (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    source_id TEXT NOT NULL,
+    target_id TEXT,
+    kind TEXT NOT NULL,
+    confidence TEXT NOT NULL,
+    target_raw TEXT NOT NULL DEFAULT '',
+    file_path TEXT NOT NULL DEFAULT '',
+    line INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS idx_edges_source ON edges(source_id);
+CREATE INDEX IF NOT EXISTS idx_edges_target ON edges(target_id);
+CREATE INDEX IF NOT EXISTS idx_edges_file ON edges(file_path);
+CREATE INDEX IF NOT EXISTS idx_edges_kind ON edges(kind);
+
+CREATE TABLE IF NOT EXISTS notes (
+    id TEXT PRIMARY KEY,
+    target_id TEXT NOT NULL,
+    text TEXT NOT NULL,
+    target_hash TEXT NOT NULL,
+    status TEXT NOT NULL,
+    created_at REAL NOT NULL,
+    updated_at REAL NOT NULL,
+    agent_name TEXT,
+    session_id TEXT,
+    superseded_by TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_notes_target ON notes(target_id);
+CREATE INDEX IF NOT EXISTS idx_notes_status ON notes(status);
+
+CREATE TABLE IF NOT EXISTS decisions (
+    id TEXT PRIMARY KEY,
+    target_id TEXT NOT NULL,
+    choice TEXT NOT NULL,
+    rationale TEXT NOT NULL,
+    target_hash TEXT NOT NULL,
+    status TEXT NOT NULL,
+    created_at REAL NOT NULL,
+    updated_at REAL NOT NULL,
+    agent_name TEXT,
+    session_id TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_decisions_target ON decisions(target_id);
+CREATE INDEX IF NOT EXISTS idx_decisions_status ON decisions(status);
+"""
+
+
+class GraphStore:
+    """SQLite-backed typed property graph store with incremental updates."""
+
+    def __init__(self, db_path: Path, repo_id: str) -> None:
+        self.db_path = db_path
+        self.repo_id = repo_id
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self.conn = sqlite3.connect(str(self.db_path))
+        self.conn.row_factory = sqlite3.Row
+        self.conn.execute("PRAGMA journal_mode=WAL;")
+        self.conn.executescript(SCHEMA_SQL)
+        self._init_metadata()
+
+    def _init_metadata(self) -> None:
+        cur = self.conn.cursor()
+        cur.execute(
+            "INSERT OR REPLACE INTO metadata(key, value) VALUES ('schema_version', ?)",
+            (str(SCHEMA_VERSION),),
+        )
+        cur.execute(
+            "INSERT OR REPLACE INTO metadata(key, value) VALUES ('repo_id', ?)",
+            (self.repo_id,),
+        )
+        self.conn.commit()
+
+    def close(self) -> None:
+        self.conn.close()
+
+    def get_metadata(self) -> dict[str, str]:
+        rows = self.conn.execute("SELECT key, value FROM metadata").fetchall()
+        return {r["key"]: r["value"] for r in rows}
+
+    def get_file_hashes(self) -> dict[str, str]:
+        rows = self.conn.execute("SELECT file_path, content_hash FROM files").fetchall()
+        return {r["file_path"]: r["content_hash"] for r in rows}
+
+    def delete_file_records(self, file_path: str) -> None:
+        """Remove file row, owned structural nodes, and structural edges."""
+        owned_ids = [
+            r["id"]
+            for r in self.conn.execute(
+                "SELECT id FROM nodes WHERE file_path = ? AND kind IN ('File', 'Symbol', 'Test')",
+                (file_path,),
+            ).fetchall()
+        ]
+        self.conn.execute(
+            "DELETE FROM edges WHERE file_path = ? AND kind IN ('contains', 'imports', 'calls', 'tests')",
+            (file_path,),
+        )
+        if owned_ids:
+            placeholders = ",".join("?" for _ in owned_ids)
+            self.conn.execute(
+                f"DELETE FROM edges WHERE kind IN ('contains', 'imports', 'calls', 'tests') "
+                f"AND (source_id IN ({placeholders}) OR target_id IN ({placeholders}))",
+                owned_ids + owned_ids,
+            )
+        self.conn.execute(
+            "DELETE FROM nodes WHERE file_path = ? AND kind IN ('File', 'Symbol', 'Test')",
+            (file_path,),
+        )
+        self.conn.execute("DELETE FROM files WHERE file_path = ?", (file_path,))
+
+    def upsert_parsed_file(self, result: ParseResult) -> None:
+        """Replace file, symbol, and test nodes for a single parsed file."""
+        self.delete_file_records(result.file_path)
+        now = time.time()
+        self.conn.execute(
+            """
+            INSERT INTO files(file_path, language, content_hash, has_syntax_errors, is_test_file, indexed_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (
+                result.file_path,
+                result.language,
+                result.content_hash,
+                int(result.has_syntax_errors),
+                int(result.is_test_file),
+                now,
+            ),
+        )
+
+        f_id = file_node_id(result.file_path)
+        self.conn.execute(
+            """
+            INSERT INTO nodes(id, kind, name, qualified_name, symbol_kind, signature, file_path, start_line, end_line, content_hash, extra_json)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                f_id,
+                NodeKind.FILE.value,
+                Path(result.file_path).name,
+                result.file_path,
+                None,
+                None,
+                result.file_path,
+                None,
+                None,
+                result.content_hash,
+                json.dumps(
+                    {
+                        "language": result.language,
+                        "has_syntax_errors": result.has_syntax_errors,
+                        "is_test_file": result.is_test_file,
+                        "imports": [
+                            {
+                                "module_spec": imp.module_spec,
+                                "imported_names": list(imp.imported_names),
+                                "is_relative": imp.is_relative,
+                                "relative_level": imp.relative_level,
+                                "line": imp.line,
+                            }
+                            for imp in result.imports
+                        ],
+                        "calls": [
+                            {
+                                "caller_node_id": c.caller_node_id,
+                                "callee_name": c.callee_name,
+                                "line": c.line,
+                                "is_dynamic": c.is_dynamic,
+                                "target_raw": c.target_raw,
+                            }
+                            for c in result.calls
+                        ],
+                    }
+                ),
+            ),
+        )
+
+        for sym in result.symbols:
+            self.conn.execute(
+                """
+                INSERT OR REPLACE INTO nodes(id, kind, name, qualified_name, symbol_kind, signature, file_path, start_line, end_line, content_hash, extra_json)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    sym.node_id,
+                    NodeKind.SYMBOL.value,
+                    sym.name,
+                    sym.qualified_name,
+                    sym.kind.value,
+                    sym.signature,
+                    sym.file_path,
+                    sym.start_line,
+                    sym.end_line,
+                    sym.content_hash,
+                    None,
+                ),
+            )
+
+        for tst in result.tests:
+            self.conn.execute(
+                """
+                INSERT OR REPLACE INTO nodes(id, kind, name, qualified_name, symbol_kind, signature, file_path, start_line, end_line, content_hash, extra_json)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    tst.node_id,
+                    NodeKind.TEST.value,
+                    tst.name,
+                    tst.qualified_name,
+                    "test",
+                    None,
+                    tst.file_path,
+                    tst.start_line,
+                    tst.end_line,
+                    tst.content_hash,
+                    json.dumps({"last_result": tst.last_result}),
+                ),
+            )
+
+    def insert_edges(self, edges: list[EdgeRecord]) -> None:
+        if not edges:
+            return
+        self.conn.executemany(
+            """
+            INSERT INTO edges(source_id, target_id, kind, confidence, target_raw, file_path, line)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            [
+                (
+                    e.source_id,
+                    e.target_id,
+                    e.kind.value,
+                    e.confidence.value,
+                    e.target_raw,
+                    e.file_path,
+                    e.line,
+                )
+                for e in edges
+            ],
+        )
+
+    def clear_derived_edges(self) -> None:
+        """Clear cross-file resolved structural edges before rebuilding edge links."""
+        self.conn.execute("DELETE FROM edges WHERE kind IN ('contains', 'imports', 'calls', 'tests')")
+
+    def commit(self) -> None:
+        self.conn.execute(
+            "INSERT OR REPLACE INTO metadata(key, value) VALUES ('indexed_at', ?)",
+            (str(time.time()),),
+        )
+        self.conn.commit()
+
+    def get_all_nodes_for_linking(self) -> list[dict[str, Any]]:
+        rows = self.conn.execute(
+            "SELECT id, kind, name, qualified_name, symbol_kind, file_path, start_line, extra_json FROM nodes"
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+    def stats(self) -> dict[str, Any]:
+        files_count = self.conn.execute("SELECT COUNT(*) FROM files").fetchone()[0]
+        syntax_errors = self.conn.execute(
+            "SELECT COUNT(*) FROM files WHERE has_syntax_errors = 1"
+        ).fetchone()[0]
+        nodes_by_kind = {
+            r["kind"]: r["cnt"]
+            for r in self.conn.execute(
+                "SELECT kind, COUNT(*) AS cnt FROM nodes GROUP BY kind"
+            ).fetchall()
+        }
+        edges_by_kind_conf = [
+            {"kind": r["kind"], "confidence": r["confidence"], "count": r["cnt"]}
+            for r in self.conn.execute(
+                "SELECT kind, confidence, COUNT(*) AS cnt FROM edges GROUP BY kind, confidence ORDER BY kind, confidence"
+            ).fetchall()
+        ]
+        return {
+            "metadata": self.get_metadata(),
+            "files": files_count,
+            "files_with_syntax_errors": syntax_errors,
+            "nodes": nodes_by_kind,
+            "edges": edges_by_kind_conf,
+        }
+
+    def inspect_file(self, file_path: str) -> dict[str, Any]:
+        nodes = [
+            dict(r)
+            for r in self.conn.execute(
+                "SELECT * FROM nodes WHERE file_path = ? ORDER BY start_line",
+                (file_path,),
+            ).fetchall()
+        ]
+        edges = [
+            dict(r)
+            for r in self.conn.execute(
+                "SELECT * FROM edges WHERE file_path = ? ORDER BY line, id",
+                (file_path,),
+            ).fetchall()
+        ]
+        return {"file_path": file_path, "nodes": nodes, "edges": edges}
+
+    def find_symbols(self, query: str, limit: int = 20) -> list[dict[str, Any]]:
+        like = f"%{query}%"
+        rows = self.conn.execute(
+            """
+            SELECT id, kind, name, qualified_name, symbol_kind, signature, file_path, start_line, end_line
+            FROM nodes
+            WHERE name LIKE ? OR qualified_name LIKE ?
+            ORDER BY file_path, start_line
+            LIMIT ?
+            """,
+            (like, like, limit),
+        ).fetchall()
+        return [dict(r) for r in rows]

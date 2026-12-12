@@ -1,0 +1,142 @@
+"""Command-line interface for Agent Buddy code graph indexer."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from agent_buddy.indexer import CodeIndexer
+from agent_buddy.models import NoteStatus
+from agent_buddy.notes import NoteManager
+from agent_buddy.store import GraphStore
+
+
+def _default_db_path(repo_root: Path) -> Path:
+    return repo_root / ".agent-buddy" / "graph.sqlite"
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="agent-buddy", description="Multi-language code graph CLI.")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_idx = sub.add_parser("index", help="Index a repository into SQLite.")
+    p_idx.add_argument("repo", type=Path, help="Repository root path")
+    p_idx.add_argument("--db", type=Path, default=None, help="SQLite DB path")
+    p_idx.add_argument("--full", action="store_true", help="Force full re-index")
+    p_idx.add_argument("--exclude", nargs="*", default=[], help="Additional directory names to exclude")
+
+    p_stats = sub.add_parser("stats", help="Show graph statistics.")
+    p_stats.add_argument("db", type=Path, help="SQLite DB path")
+
+    p_insp = sub.add_parser("inspect", help="Inspect nodes and edges for a file or symbol query.")
+    p_insp.add_argument("db", type=Path, help="SQLite DB path")
+    p_insp.add_argument("--file", dest="file_path", default=None, help="Relative file path to inspect")
+    p_insp.add_argument("--symbol", dest="symbol_query", default=None, help="Symbol name/qname query")
+
+    p_ns = sub.add_parser("note-save", help="Save a fresh note on a File or Symbol node.")
+    p_ns.add_argument("db", type=Path, help="SQLite DB path")
+    p_ns.add_argument("target_id", help="Target File or Symbol node ID")
+    p_ns.add_argument("text", help="Note text")
+    p_ns.add_argument("--agent", default=None, help="Agent name")
+    p_ns.add_argument("--session", default=None, help="Session ID")
+
+    p_nl = sub.add_parser("note-list", help="List notes with optional filters.")
+    p_nl.add_argument("db", type=Path, help="SQLite DB path")
+    p_nl.add_argument("--target", default=None, help="Filter by target_id")
+    p_nl.add_argument("--status", default=None, help="Filter by status")
+    p_nl.add_argument("--include-superseded", action="store_true", help="Include superseded notes")
+
+    p_nr = sub.add_parser("note-refresh", help="Refresh a note to the target's current hash.")
+    p_nr.add_argument("db", type=Path, help="SQLite DB path")
+    p_nr.add_argument("note_id", help="Note ID")
+    p_nr.add_argument("--text", default=None, help="Optional updated text")
+
+    p_nsup = sub.add_parser("note-supersede", help="Supersede an existing note with a new one.")
+    p_nsup.add_argument("db", type=Path, help="SQLite DB path")
+    p_nsup.add_argument("old_note_id", help="Existing Note ID")
+    p_nsup.add_argument("new_text", help="Replacement note text")
+    p_nsup.add_argument("--agent", default=None, help="Agent name")
+    p_nsup.add_argument("--session", default=None, help="Session ID")
+
+    p_ds = sub.add_parser("decision-save", help="Save a Decision constraining a File or Symbol.")
+    p_ds.add_argument("db", type=Path, help="SQLite DB path")
+    p_ds.add_argument("target_id", help="Target File or Symbol node ID")
+    p_ds.add_argument("choice", help="Decision choice")
+    p_ds.add_argument("rationale", help="Decision rationale")
+    p_ds.add_argument("--agent", default=None, help="Agent name")
+    p_ds.add_argument("--session", default=None, help="Session ID")
+
+    p_dl = sub.add_parser("decision-list", help="List decisions.")
+    p_dl.add_argument("db", type=Path, help="SQLite DB path")
+    p_dl.add_argument("--target", default=None, help="Filter by target_id")
+
+    args = parser.parse_args(argv)
+
+    if args.command == "index":
+        repo_root = args.repo.resolve()
+        db_path = (args.db or _default_db_path(repo_root)).resolve()
+        indexer = CodeIndexer(exclude_dirs=args.exclude)
+        report = indexer.index(repo_root=repo_root, db_path=db_path, full=args.full)
+        print(json.dumps(report.__dict__, indent=2))
+        return 0
+
+    if args.command == "stats":
+        store = GraphStore(args.db.resolve(), repo_id="inspect")
+        try:
+            print(json.dumps(store.stats(), indent=2))
+        finally:
+            store.close()
+        return 0
+
+    if args.command == "inspect":
+        store = GraphStore(args.db.resolve(), repo_id="inspect")
+        try:
+            if args.file_path:
+                print(json.dumps(store.inspect_file(args.file_path), indent=2))
+            elif args.symbol_query:
+                print(json.dumps(store.find_symbols(args.symbol_query), indent=2))
+            else:
+                print("Provide --file or --symbol", file=sys.stderr)
+                return 2
+        finally:
+            store.close()
+        return 0
+
+    store = GraphStore(args.db.resolve(), repo_id="inspect")
+    try:
+        nm = NoteManager(store)
+        if args.command == "note-save":
+            rec = nm.save_note(args.target_id, args.text, agent_name=args.agent, session_id=args.session)
+            print(json.dumps({**rec.__dict__, "status": rec.status.value}, indent=2))
+            return 0
+        if args.command == "note-list":
+            st = NoteStatus(args.status) if args.status else None
+            recs = nm.list_notes(target_id=args.target, status=st, include_superseded=args.include_superseded)
+            print(json.dumps([{**r.__dict__, "status": r.status.value} for r in recs], indent=2))
+            return 0
+        if args.command == "note-refresh":
+            rec = nm.refresh_note(args.note_id, new_text=args.text)
+            print(json.dumps({**rec.__dict__, "status": rec.status.value}, indent=2))
+            return 0
+        if args.command == "note-supersede":
+            rec = nm.supersede_note(args.old_note_id, args.new_text, agent_name=args.agent, session_id=args.session)
+            print(json.dumps({**rec.__dict__, "status": rec.status.value}, indent=2))
+            return 0
+        if args.command == "decision-save":
+            rec = nm.save_decision(args.target_id, args.choice, args.rationale, agent_name=args.agent, session_id=args.session)
+            print(json.dumps({**rec.__dict__, "status": rec.status.value}, indent=2))
+            return 0
+        if args.command == "decision-list":
+            recs = nm.list_decisions(target_id=args.target)
+            print(json.dumps([{**r.__dict__, "status": r.status.value} for r in recs], indent=2))
+            return 0
+    finally:
+        store.close()
+
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

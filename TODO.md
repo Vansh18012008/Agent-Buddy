@@ -93,27 +93,27 @@ These are planning estimates, not commitments; revisit them after the baseline a
 
 ### Phase 1: Build the Multi-Language Code Map
 
-- [ ] Create a command-line indexer with a language-plugin interface and Tree-sitter parsing.
-- [ ] Implement the first plugins for Python and JavaScript/TypeScript; keep language-specific extraction separate from the shared graph model.
-- [ ] Walk project files while excluding configured virtual environments, generated files, and version-control directories.
-- [ ] Record File and Symbol nodes with qualified names, kinds, signatures, line ranges, and content hashes. Extract `contains`, `imports`, and statically identifiable `calls` relationships.
-- [ ] Add Test nodes and `tests` relationships where test-to-symbol association can be identified; represent confidence or uncertainty rather than inventing links.
-- [ ] Mark unresolved or dynamic calls as unknown rather than inventing edges.
-- [ ] Store typed nodes and edges in SQLite with a schema version and repository identity.
-- [ ] Support a full index first; then add incremental re-indexing for changed files and removal of deleted-file records.
-- [ ] Add focused tests for nested functions, methods, imports, calls, syntax errors, dynamic calls, and changed/deleted files in both language plugins.
-- [ ] Run the indexer on both selected projects and inspect representative graph results against their source.
+- [x] Create a command-line indexer with a language-plugin interface and Tree-sitter parsing. (`agent_buddy/cli.py`, `agent_buddy/plugins/base.py`)
+- [x] Implement the first plugins for Python and JavaScript/TypeScript; keep language-specific extraction separate from the shared graph model. (`agent_buddy/plugins/python_plugin.py`, `agent_buddy/plugins/jsts_plugin.py`, `agent_buddy/models.py`)
+- [x] Walk project files while excluding configured virtual environments, generated files, and version-control directories. (`agent_buddy/indexer.py`)
+- [x] Record File and Symbol nodes with qualified names, kinds, signatures, line ranges, and content hashes. Extract `contains`, `imports`, and statically identifiable `calls` relationships.
+- [x] Add Test nodes and `tests` relationships where test-to-symbol association can be identified; represent confidence or uncertainty rather than inventing links.
+- [x] Mark unresolved or dynamic calls as unknown rather than inventing edges.
+- [x] Store typed nodes and edges in SQLite with a schema version and repository identity. (`agent_buddy/store.py`, `schema_version=1`)
+- [x] Support a full index first; then add incremental re-indexing for changed files and removal of deleted-file records.
+- [x] Add focused tests for nested functions, methods, imports, calls, syntax errors, dynamic calls, and changed/deleted files in both language plugins. (`tests/test_python_plugin.py`, `tests/test_jsts_plugin.py`, `tests/test_indexer_incremental.py`)
+- [x] Run the indexer on both selected projects and inspect representative graph results against their source. (Verified on Flask and `typescript-eslint`; recorded in [PHASE_ONE.md](PHASE_ONE.md).)
 
 **Exit check:** both plugins produce a repeatable, inspectable graph through the shared model, and tests cover their known static-analysis limits.
 
 ### Phase 2: Add Notes and Freshness
 
-- [ ] Add notes linked to a symbol or file, including note text, creation time, source code hash, and optional agent/session provenance.
-- [ ] Add Decision records for choices and their rationale, linked to the File or Symbol they constrain.
-- [ ] Mark a note stale when the hash of its target code changes; do not silently present stale notes as current.
-- [ ] When a symbol changes, flag notes on its direct callers as “check” rather than automatically declaring them false.
-- [ ] Add operations to save, list, and retrieve notes, plus a way to refresh or supersede a note.
-- [ ] Test fresh, stale, deleted-target, and caller-check behavior.
+- [x] Add notes linked to a symbol or file, including note text, creation time, source code hash, and optional agent/session provenance. (`agent_buddy/notes.py`, `agent_buddy/models.py`)
+- [x] Add Decision records for choices and their rationale, linked to the File or Symbol they constrain. (`agent_buddy/notes.py`, `agent_buddy/store.py`)
+- [x] Mark a note stale when the hash of its target code changes; do not silently present stale notes as current.
+- [x] When a symbol changes, flag notes on its direct callers as “check” rather than automatically declaring them false.
+- [x] Add operations to save, list, and retrieve notes, plus a way to refresh or supersede a note. (`NoteManager` + CLI `note-save`, `note-list`, `note-refresh`, `note-supersede`, `decision-save`, `decision-list`)
+- [x] Test fresh, stale, deleted-target, and caller-check behavior. (`tests/test_notes_freshness.py`)
 
 **Exit check:** code edits reliably change note status, and agents can distinguish current knowledge from potentially outdated knowledge.
 

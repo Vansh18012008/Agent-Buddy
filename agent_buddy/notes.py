@@ -1,0 +1,367 @@
+"""Note and Decision persistence, freshness invalidation, and caller-check logic."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import time
+import uuid
+
+from agent_buddy.models import (
+    Confidence,
+    DecisionRecord,
+    EdgeKind,
+    NodeKind,
+    NoteRecord,
+    NoteStatus,
+)
+from agent_buddy.store import GraphStore
+
+
+def _row_to_note(row: sqlite3.Row) -> NoteRecord:
+    return NoteRecord(
+        id=row["id"],
+        target_id=row["target_id"],
+        text=row["text"],
+        target_hash=row["target_hash"],
+        status=NoteStatus(row["status"]),
+        created_at=row["created_at"],
+        updated_at=row["updated_at"],
+        agent_name=row["agent_name"],
+        session_id=row["session_id"],
+        superseded_by=row["superseded_by"],
+    )
+
+
+def _row_to_decision(row: sqlite3.Row) -> DecisionRecord:
+    return DecisionRecord(
+        id=row["id"],
+        target_id=row["target_id"],
+        choice=row["choice"],
+        rationale=row["rationale"],
+        target_hash=row["target_hash"],
+        status=NoteStatus(row["status"]),
+        created_at=row["created_at"],
+        updated_at=row["updated_at"],
+        agent_name=row["agent_name"],
+        session_id=row["session_id"],
+    )
+
+
+class NoteManager:
+    """Manages Note and Decision records and their hash-based freshness."""
+
+    def __init__(self, store: GraphStore) -> None:
+        self.store = store
+
+    def _get_target_info(self, target_id: str) -> tuple[str, str]:
+        row = self.store.conn.execute(
+            "SELECT kind, content_hash, file_path FROM nodes WHERE id = ?",
+            (target_id,),
+        ).fetchone()
+        if row is None:
+            raise ValueError(f"Target node not found: {target_id}")
+        if row["kind"] not in {NodeKind.FILE.value, NodeKind.SYMBOL.value}:
+            raise ValueError(f"Target must be File or Symbol, got {row['kind']}")
+        return row["content_hash"] or "", row["file_path"]
+
+    def save_note(
+        self,
+        target_id: str,
+        text: str,
+        *,
+        agent_name: str | None = None,
+        session_id: str | None = None,
+    ) -> NoteRecord:
+        target_hash, file_path = self._get_target_info(target_id)
+        now = time.time()
+        note_id = f"note:{uuid.uuid4().hex[:12]}"
+        conn = self.store.conn
+        conn.execute(
+            """
+            INSERT INTO notes(id, target_id, text, target_hash, status, created_at, updated_at, agent_name, session_id, superseded_by)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
+            """,
+            (note_id, target_id, text, target_hash, NoteStatus.FRESH.value, now, now, agent_name, session_id),
+        )
+        conn.execute(
+            """
+            INSERT OR REPLACE INTO nodes(id, kind, name, qualified_name, symbol_kind, signature, file_path, start_line, end_line, content_hash, extra_json)
+            VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?)
+            """,
+            (
+                note_id,
+                NodeKind.NOTE.value,
+                note_id,
+                note_id,
+                "note",
+                None,
+                file_path,
+                target_hash,
+                json.dumps({"target_id": target_id, "status": NoteStatus.FRESH.value}),
+            ),
+        )
+        conn.execute(
+            """
+            INSERT INTO edges(source_id, target_id, kind, confidence, target_raw, file_path, line)
+            VALUES (?, ?, ?, ?, ?, ?, 0)
+            """,
+            (note_id, target_id, EdgeKind.DESCRIBES.value, Confidence.EXACT.value, target_id, file_path),
+        )
+        conn.commit()
+        return NoteRecord(
+            id=note_id,
+            target_id=target_id,
+            text=text,
+            target_hash=target_hash,
+            status=NoteStatus.FRESH,
+            created_at=now,
+            updated_at=now,
+            agent_name=agent_name,
+            session_id=session_id,
+        )
+
+    def save_decision(
+        self,
+        target_id: str,
+        choice: str,
+        rationale: str,
+        *,
+        agent_name: str | None = None,
+        session_id: str | None = None,
+    ) -> DecisionRecord:
+        target_hash, file_path = self._get_target_info(target_id)
+        now = time.time()
+        dec_id = f"dec:{uuid.uuid4().hex[:12]}"
+        conn = self.store.conn
+        conn.execute(
+            """
+            INSERT INTO decisions(id, target_id, choice, rationale, target_hash, status, created_at, updated_at, agent_name, session_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (dec_id, target_id, choice, rationale, target_hash, NoteStatus.FRESH.value, now, now, agent_name, session_id),
+        )
+        conn.execute(
+            """
+            INSERT OR REPLACE INTO nodes(id, kind, name, qualified_name, symbol_kind, signature, file_path, start_line, end_line, content_hash, extra_json)
+            VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?)
+            """,
+            (
+                dec_id,
+                NodeKind.DECISION.value,
+                dec_id,
+                dec_id,
+                "decision",
+                choice,
+                file_path,
+                target_hash,
+                json.dumps({"target_id": target_id, "status": NoteStatus.FRESH.value}),
+            ),
+        )
+        conn.execute(
+            """
+            INSERT INTO edges(source_id, target_id, kind, confidence, target_raw, file_path, line)
+            VALUES (?, ?, ?, ?, ?, ?, 0)
+            """,
+            (dec_id, target_id, EdgeKind.CONSTRAINS.value, Confidence.EXACT.value, target_id, file_path),
+        )
+        conn.commit()
+        return DecisionRecord(
+            id=dec_id,
+            target_id=target_id,
+            choice=choice,
+            rationale=rationale,
+            target_hash=target_hash,
+            status=NoteStatus.FRESH,
+            created_at=now,
+            updated_at=now,
+            agent_name=agent_name,
+            session_id=session_id,
+        )
+
+    def get_note(self, note_id: str) -> NoteRecord | None:
+        row = self.store.conn.execute("SELECT * FROM notes WHERE id = ?", (note_id,)).fetchone()
+        return _row_to_note(row) if row is not None else None
+
+    def list_notes(
+        self,
+        *,
+        target_id: str | None = None,
+        status: NoteStatus | None = None,
+        include_superseded: bool = False,
+    ) -> list[NoteRecord]:
+        clauses: list[str] = []
+        params: list[str] = []
+        if target_id is not None:
+            clauses.append("target_id = ?")
+            params.append(target_id)
+        if status is not None:
+            clauses.append("status = ?")
+            params.append(status.value)
+        elif not include_superseded:
+            clauses.append("status != ?")
+            params.append(NoteStatus.SUPERSEDED.value)
+
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        rows = self.store.conn.execute(
+            f"SELECT * FROM notes {where} ORDER BY created_at ASC", params
+        ).fetchall()
+        return [_row_to_note(r) for r in rows]
+
+    def list_decisions(
+        self,
+        *,
+        target_id: str | None = None,
+        status: NoteStatus | None = None,
+    ) -> list[DecisionRecord]:
+        clauses: list[str] = []
+        params: list[str] = []
+        if target_id is not None:
+            clauses.append("target_id = ?")
+            params.append(target_id)
+        if status is not None:
+            clauses.append("status = ?")
+            params.append(status.value)
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        rows = self.store.conn.execute(
+            f"SELECT * FROM decisions {where} ORDER BY created_at ASC", params
+        ).fetchall()
+        return [_row_to_decision(r) for r in rows]
+
+    def refresh_note(self, note_id: str, new_text: str | None = None) -> NoteRecord:
+        note = self.get_note(note_id)
+        if note is None:
+            raise ValueError(f"Note not found: {note_id}")
+        current_hash, _ = self._get_target_info(note.target_id)
+        now = time.time()
+        text = new_text if new_text is not None else note.text
+        self.store.conn.execute(
+            """
+            UPDATE notes
+            SET text = ?, target_hash = ?, status = ?, updated_at = ?
+            WHERE id = ?
+            """,
+            (text, current_hash, NoteStatus.FRESH.value, now, note_id),
+        )
+        self.store.conn.commit()
+        refreshed = self.get_note(note_id)
+        assert refreshed is not None
+        return refreshed
+
+    def supersede_note(
+        self,
+        old_note_id: str,
+        new_text: str,
+        *,
+        agent_name: str | None = None,
+        session_id: str | None = None,
+    ) -> NoteRecord:
+        old_note = self.get_note(old_note_id)
+        if old_note is None:
+            raise ValueError(f"Note not found: {old_note_id}")
+        new_note = self.save_note(
+            old_note.target_id,
+            new_text,
+            agent_name=agent_name,
+            session_id=session_id,
+        )
+        now = time.time()
+        self.store.conn.execute(
+            """
+            UPDATE notes
+            SET status = ?, superseded_by = ?, updated_at = ?
+            WHERE id = ?
+            """,
+            (NoteStatus.SUPERSEDED.value, new_note.id, now, old_note_id),
+        )
+        self.store.conn.commit()
+        return new_note
+
+    def reconcile_freshness(self, extra_changed_targets: set[str] | None = None) -> dict[str, int]:
+        """Re-evaluate note and decision freshness after an index update.
+
+        - Missing target -> deleted_target
+        - Changed target content_hash -> stale
+        - Direct callers of any changed/deleted target -> fresh notes flagged as check
+        """
+        conn = self.store.conn
+        now = time.time()
+        node_hashes = {
+            r["id"]: r["content_hash"]
+            for r in conn.execute(
+                "SELECT id, content_hash FROM nodes WHERE kind IN ('File', 'Symbol')"
+            ).fetchall()
+        }
+
+        changed_or_deleted: set[str] = set(extra_changed_targets or ())
+        counts = {"stale": 0, "deleted_target": 0, "check": 0}
+
+        notes = conn.execute(
+            "SELECT id, target_id, target_hash, status FROM notes WHERE status != ?",
+            (NoteStatus.SUPERSEDED.value,),
+        ).fetchall()
+
+        for row in notes:
+            tid = row["target_id"]
+            if tid not in node_hashes:
+                if row["status"] != NoteStatus.DELETED_TARGET.value:
+                    conn.execute(
+                        "UPDATE notes SET status = ?, updated_at = ? WHERE id = ?",
+                        (NoteStatus.DELETED_TARGET.value, now, row["id"]),
+                    )
+                    counts["deleted_target"] += 1
+                changed_or_deleted.add(tid)
+            elif node_hashes[tid] != row["target_hash"]:
+                if row["status"] != NoteStatus.STALE.value:
+                    conn.execute(
+                        "UPDATE notes SET status = ?, updated_at = ? WHERE id = ?",
+                        (NoteStatus.STALE.value, now, row["id"]),
+                    )
+                    counts["stale"] += 1
+                changed_or_deleted.add(tid)
+
+        # Also update Decision freshness
+        decisions = conn.execute("SELECT id, target_id, target_hash, status FROM decisions").fetchall()
+        for row in decisions:
+            tid = row["target_id"]
+            if tid not in node_hashes:
+                if row["status"] != NoteStatus.DELETED_TARGET.value:
+                    conn.execute(
+                        "UPDATE decisions SET status = ?, updated_at = ? WHERE id = ?",
+                        (NoteStatus.DELETED_TARGET.value, now, row["id"]),
+                    )
+            elif node_hashes[tid] != row["target_hash"]:
+                if row["status"] != NoteStatus.STALE.value:
+                    conn.execute(
+                        "UPDATE decisions SET status = ?, updated_at = ? WHERE id = ?",
+                        (NoteStatus.STALE.value, now, row["id"]),
+                    )
+
+        # Flag fresh notes on direct callers of changed/deleted symbols as "check"
+        if changed_or_deleted:
+            placeholders = ",".join("?" for _ in changed_or_deleted)
+            caller_rows = conn.execute(
+                f"""
+                SELECT DISTINCT source_id
+                FROM edges
+                WHERE kind = 'calls'
+                  AND confidence IN ('exact', 'heuristic')
+                  AND target_id IN ({placeholders})
+                """,
+                list(changed_or_deleted),
+            ).fetchall()
+            caller_ids = [r["source_id"] for r in caller_rows]
+            if caller_ids:
+                c_placeholders = ",".join("?" for _ in caller_ids)
+                cur = conn.execute(
+                    f"""
+                    UPDATE notes
+                    SET status = ?, updated_at = ?
+                    WHERE status = ? AND target_id IN ({c_placeholders})
+                    """,
+                    [NoteStatus.CHECK.value, now, NoteStatus.FRESH.value, *caller_ids],
+                )
+                counts["check"] += cur.rowcount
+
+        conn.commit()
+        return counts
