@@ -1,0 +1,190 @@
+# Agent Code Graph: Project TODO
+
+## Goal
+
+Build a language-independent memory layer for coding agents. It records a navigable map of a repository, attaches agent-learned notes to the code those notes describe, and gives a resumed agent focused context about its task and what changed. Tree-sitter language plugins provide parsing, starting with Python and JavaScript/TypeScript. Later, use the same map to identify task overlap and schedule independent work safely.
+
+The first research question is whether this reduces tokens spent re-understanding a project without reducing task quality. Scheduling is a separate, later question: it may reduce elapsed time, but can increase token use.
+
+## Problem Statement
+
+When an agent returns to a repository after a pause, it often has to rediscover its structure, relevant functions, and prior decisions by reading files again. This repeats exploration and spends tokens on knowledge the agent or a previous session already acquired. At the same time, splitting work across agents can cause duplicated effort or conflicting edits when their tasks touch the same code.
+
+We want to preserve useful project understanding across sessions, connect it to the code it describes, and refresh or invalidate it when that code changes. A later scheduler can use the map to estimate which tasks share read or write areas.
+
+## Existing Work and the Gap
+
+These are starting points from the initial literature and tool scan, not an exhaustive review. Verify source details and reproduce relevant claims before using them as established results.
+
+| Existing work | What it provides | Limitation or opportunity for this project |
+| --- | --- | --- |
+| Codebase-Memory (arXiv:2603.27277) | A Tree-sitter code graph in SQLite, exposed over MCP, with changed-file re-indexing. The cited report gives lower token use but lower answer quality than plain file exploration. | Explore whether notes tied to individual symbols, explicit freshness, and a quality-preserving fallback can improve resumed-task context. |
+| Study of five code maps (arXiv:2611.07286) | Compares syntax, call, dependency, documentation, and hybrid maps for coding tasks. The cited results report 25–39% fewer tokens for bug finding and 17–26% fewer for bug fixing, but higher token use for test writing. | Use its task types and measures to design a fair evaluation, and identify where session-specific memory adds value beyond a map alone. |
+| cgraphy and tokensave | Existing code-graph tools that can serve as practical baselines. | Compare against them rather than claiming the graph itself is novel. |
+| Claude Code agent teams | Shared task coordination and dependencies between tasks. | Our possible contribution is predicting overlap from code areas and using that prediction to gate concurrency, not inventing shared task lists. |
+
+### Our Specific Gap and Hypothesis
+
+The project combines two ideas around one code map:
+
+1. **Session memory tied to symbols:** save an agent's finding on the function or file it describes. Hash the code the note was based on, mark the note stale when that code changes, and flag direct callers for review when appropriate.
+2. **Graph-aware task coordination:** estimate each task's read and write areas from the map, then serialize conflicting work and allow independent work to proceed concurrently.
+
+**Hypothesis:** For suitable repositories and resumed coding tasks, focused graph context plus fresh symbol notes will reduce tokens spent before the first edit and total task tokens compared with plain exploration, while keeping task success and test outcomes comparable. The scheduler is a separate hypothesis: it can reduce wall-clock time enough to justify its coordination cost for independent tasks.
+
+“Better” means measurable improvement on these outcomes, not a blanket claim that our tool beats all existing tools: token use, time to first edit, task success/quality, tests passed, elapsed time, and merge conflicts.
+
+## Build Principles
+
+- Start with Python repositories and Python's built-in `ast` module; keep the first implementation small and inspectable.
+- Store the graph and memory in SQLite. Keep source code authoritative: notes never override current code.
+- Use a typed property graph with File, Symbol, Test, Note, Decision, and Task nodes, plus relationships such as `contains`, `calls`, `imports`, `tests`, `describes`, `constrains`, `reads`, `writes`, and `depends_on`.
+- Provide one task-oriented `context(task, budget)` query instead of requiring an agent to traverse the graph one tool call at a time.
+- Seed retrieval from task text matched against names and notes, then rank the connected neighborhood with personalized PageRank.
+- Return signatures and fresh notes before full source. Include likely edit sites and respect a context/token budget.
+- If parsing or retrieval is incomplete, tell the agent what is uncertain and allow ordinary repository search as a fallback.
+- Treat scheduling as optional until the memory experiment shows value. Do not assume parallel work saves tokens.
+- Keep agent integrations replaceable behind an adapter. Start with the unmodified Antigravity CLI if it can be launched and measured reliably, then add Copilot; defer Claude Code and Codex until they can be tested.
+
+## Agent Integration Contract
+
+Keep graph memory independent of agent vendors. The memory/MCP layer works for any agent that can call MCP tools; orchestration requires a CLI or SDK adapter.
+
+```python
+class AgentAdapter:
+	def run(self, task, workdir, timeout) -> Result: ...
+	max_parallel: int
+
+# Result: status, answer, session_id, token_usage (None if unavailable)
+```
+
+Compare token usage only within the same agent and model. Never extract or handle an agent vendor's login tokens; invoke its unmodified, supported CLI or SDK.
+
+## TODO and Order of Work
+
+### Initial Planning Estimates
+
+| Workstream | Rough estimate |
+| --- | --- |
+| Baseline and CLI feasibility | 1 week |
+| Graph, notes, freshness, and MCP | 3 weeks |
+| Scheduler and worktree merge gate | 3 weeks |
+| Packaging, evaluation write-up, and polish | 2 weeks |
+
+These are planning estimates, not commitments; revisit them after the baseline and parser prototype.
+
+### Phase 0: Choose Test Projects and Record a Baseline
+
+- [ ] Select one mid-sized, maintained Python project and one mid-sized, maintained TypeScript project. Both should have tests, a license permitting research/testing, and enough code relationships to make a graph useful.
+- [ ] Record each repository URL, commit, language/runtime version, size, test command, and setup constraints. Keep commits fixed during comparisons.
+- [ ] Define 10 realistic resume tasks across the projects. Make them resettable and specify acceptance checks and tests before running them.
+- [ ] Run the baseline with plain file exploration and with an existing graph tool. Record input, output, cached, and thinking tokens when available; also record time to first edit, total time, success/quality, and tests passed.
+- [ ] Check whether `agy -p` returns correctly when launched from Python, whether its JSON exposes token counts, and whether a print timeout is available. If not, document the blocker and select a measurable adapter path before relying on Antigravity results.
+- [ ] Check `agy` result status for silent failures, identify required tool approvals, and register the MCP server through the supported `.agents/mcp_config.json` configuration.
+- [ ] Verify the account's supported concurrency before enabling workers. Default to one worker on a personal Pro login; make higher limits an explicit configuration for eligible API-key usage.
+- [ ] Treat the reported roughly 12,500 input tokens for a one-line launch as an anecdote to verify locally; design meaningful resume tasks rather than many tiny agent launches.
+- [ ] Save the baseline procedure and raw results so later runs can be compared on the same project, tasks, agent, and model. Report results separately by language where the sample allows.
+
+**Exit check:** all 10 baseline tasks can be repeated reliably, and token/quality measurements are available or their limitations are documented.
+
+### Phase 1: Build the Multi-Language Code Map
+
+- [ ] Create a command-line indexer with a language-plugin interface and Tree-sitter parsing.
+- [ ] Implement the first plugins for Python and JavaScript/TypeScript; keep language-specific extraction separate from the shared graph model.
+- [ ] Walk project files while excluding configured virtual environments, generated files, and version-control directories.
+- [ ] Record File and Symbol nodes with qualified names, kinds, signatures, line ranges, and content hashes. Extract `contains`, `imports`, and statically identifiable `calls` relationships.
+- [ ] Add Test nodes and `tests` relationships where test-to-symbol association can be identified; represent confidence or uncertainty rather than inventing links.
+- [ ] Mark unresolved or dynamic calls as unknown rather than inventing edges.
+- [ ] Store typed nodes and edges in SQLite with a schema version and repository identity.
+- [ ] Support a full index first; then add incremental re-indexing for changed files and removal of deleted-file records.
+- [ ] Add focused tests for nested functions, methods, imports, calls, syntax errors, dynamic calls, and changed/deleted files in both language plugins.
+- [ ] Run the indexer on both selected projects and inspect representative graph results against their source.
+
+**Exit check:** both plugins produce a repeatable, inspectable graph through the shared model, and tests cover their known static-analysis limits.
+
+### Phase 2: Add Notes and Freshness
+
+- [ ] Add notes linked to a symbol or file, including note text, creation time, source code hash, and optional agent/session provenance.
+- [ ] Add Decision records for choices and their rationale, linked to the File or Symbol they constrain.
+- [ ] Mark a note stale when the hash of its target code changes; do not silently present stale notes as current.
+- [ ] When a symbol changes, flag notes on its direct callers as “check” rather than automatically declaring them false.
+- [ ] Add operations to save, list, and retrieve notes, plus a way to refresh or supersede a note.
+- [ ] Test fresh, stale, deleted-target, and caller-check behavior.
+
+**Exit check:** code edits reliably change note status, and agents can distinguish current knowledge from potentially outdated knowledge.
+
+### Phase 3: Expose Task Context Through MCP
+
+- [ ] Implement an MCP server with tools for task context and saving a note. Keep the storage and retrieval logic usable without MCP.
+- [ ] Implement `context(task, budget)`: match task text to names and notes to find seed nodes, then use personalized PageRank over relevant graph relationships to rank the neighborhood.
+- [ ] Return relevant signatures and fresh notes first; include full code only for likely edit sites and only within budget.
+- [ ] Include related tests and constraining decisions when relevant; stop retrieval at the context budget and report what was omitted.
+- [ ] Make staleness, uncertainty, omitted results, and fallback guidance explicit in responses.
+- [ ] Configure the server for the selected agent and test a complete cycle: ask for context, perform a task, save a note, change code, and request context again.
+- [ ] Implement the Antigravity adapter first if the CLI feasibility check passes; implement Copilot next using its supported invocation path. Defer other adapters until they can be tested directly.
+
+**Exit check:** an agent can retrieve useful, budget-limited context and save knowledge that is correctly refreshed or flagged after edits.
+
+### Phase 4: Evaluate Memory Against Baselines
+
+- [ ] Run the same 10 tasks with plain exploration, an existing graph tool, and our graph-plus-memory system on the selected Python and TypeScript projects.
+- [ ] Keep agent, model, task, project commit, and tool settings comparable within each measured comparison.
+- [ ] Record total tokens, tokens before first edit, elapsed time, task success/quality, tests passed, and failures or misleading notes.
+- [ ] Repeat runs where variability is material; report sample size and missing token measurements.
+- [ ] Decide whether the result supports the hypothesis, for which task types and languages, and whether graph overhead makes smaller repositories uneconomical.
+
+**Exit check:** results include both efficiency and quality; do not claim a token win if success materially degrades.
+
+### Phase 5: Add Graph-Aware Scheduling (Bonus)
+
+- [ ] Represent tasks with predicted read (`R`) and write (`W`) areas, dependencies, owner, and status.
+- [ ] Apply explicit conflict rules: W/W overlap never runs together; W/R overlap is serialized when the write can affect the reader's assumptions or interface; R/R overlap is allowed; tasks with no overlap can run together.
+- [ ] Add a scheduler that launches only dependency-ready, non-conflicting tasks and caps parallel workers by configuration.
+- [ ] Prioritize ready tasks by the length of the dependency chain waiting on them, and assign an idle agent that already knows the code area when possible.
+- [ ] Use separate Git worktrees per worker; test changes before merging, merge one at a time, then update the graph and release task locks.
+- [ ] Run the orchestrator with Python `asyncio`; treat worker sessions as concurrent model waits while enforcing an adapter-specific maximum parallelism.
+- [ ] Use expiring lock leases and recovery for abandoned tasks. Pause and re-plan when an agent edits outside its predicted write area.
+- [ ] Compare sequential and scheduled execution on independent and overlapping task sets. Measure wall-clock time, total tokens, test results, and merge conflicts.
+- [ ] Keep one worker as the default for a personal Pro login; make the cap configurable and raise it only when the agent plan/API key supports it.
+
+**Exit check:** scheduling improves elapsed time on suitable tasks without unacceptable conflict, quality, or token costs.
+
+### Phase 6: Package and Share
+
+- [ ] Document installation, indexing, MCP configuration, note freshness, known parser limits, and evaluation method.
+- [ ] Add configuration for exclusions, storage location, context budget, and worker cap.
+- [ ] Test on both the selected Python and TypeScript repositories, then on this project once it has enough code to be meaningful.
+- [ ] Publish results with limitations and reproducible task definitions; consider a paper only if the evaluation supports a clear contribution.
+- [ ] Consider additional language plugins or a graph viewer only after the initial Python and TypeScript workflow is useful and measured.
+
+## Proposed Data Model
+
+| Node | Core fields | Relationships |
+| --- | --- | --- |
+| File | path, content hash | contains symbols; imports files/modules |
+| Symbol | qualified name, kind, signature, line range, content hash | calls symbols; is contained in a file |
+| Test | name, last result | tests a Symbol |
+| Note | text, target hash, timestamp, provenance, status | describes a symbol or file |
+| Decision | choice, rationale | constrains a File or Symbol |
+| Task | goal, status, owner | reads/writes code areas; depends on tasks |
+
+Keep the initial schema small, but preserve these node and edge types in the design so retrieval and scheduling can share one graph.
+
+## Risks and Guardrails
+
+| Risk | Guardrail |
+| --- | --- |
+| A stale or incorrect note misleads the agent | Hash-based freshness, visible status, current source takes precedence, and tests for invalidation. |
+| Static analysis misses dynamic calls | Mark uncertain edges, document limits, and retain ordinary search as a fallback. |
+| Graph setup costs more than it saves on small repositories | Measure indexing and context overhead; allow the tool to skip or bypass the graph when it is not worthwhile. |
+| A task's predicted write set is wrong | Detect out-of-scope edits, pause for re-planning, and run tests before merge. |
+| Parallel runs increase cost or conflict | Keep scheduling out of the memory MVP, cap workers, and evaluate time and tokens separately. |
+| Baseline comparisons are noisy or unfair | Fix task/project versions and agent/model settings, repeat runs where needed, and report missing metrics. |
+
+## Decisions to Confirm During Phase 0
+
+- [ ] Choose the Python and TypeScript test repositories and the exact 10 resume tasks.
+- [ ] Confirm the usable Antigravity CLI invocation, timeout behavior, and token reporting on this machine.
+- [ ] Choose maintained Tree-sitter bindings/grammars, the shared indexing interface, SQLite schema, and MCP SDK.
+- [ ] Set an initial context budget and decide how token estimates are calculated when an agent does not report usage.
+- [ ] Keep the first release focused on graph, symbol notes, freshness, and context retrieval; defer scheduler implementation until memory has been evaluated.
