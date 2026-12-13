@@ -202,3 +202,83 @@ def test_scheduler_rejects_unsafe_task_ids_and_isolates_worker_exceptions(tmp_pa
     t_res = AntigravityAdapter(executable=str(slow_py)).run("hi", tmp_path, timeout=-29)
     assert t_res.status == "TIMEOUT"
     assert t_res.exit_code == 124
+
+
+def test_blank_lines_above_noted_function_keep_note_fresh(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "mod.py").write_text("def target_fn():\n    return 123\n", encoding="utf-8")
+    db = tmp_path / "g.sqlite"
+    indexer = CodeIndexer()
+    indexer.index(repo, db, full=True)
+
+    store = GraphStore(db, repo_id="test")
+    nm = NoteManager(store)
+    sym_id = store.find_symbols("target_fn")[0]["id"]
+    assert sym_id == "sym:mod.py:target_fn"
+    note = nm.save_note(sym_id, "Returns 123.")
+    store.close()
+
+    # Insert 5 blank lines above target_fn; function body is unchanged
+    (repo / "mod.py").write_text("\n\n\n\n\ndef target_fn():\n    return 123\n", encoding="utf-8")
+    indexer.index(repo, db, full=False)
+
+    store = GraphStore(db, repo_id="test")
+    after = NoteManager(store).get_note(note.id)
+    assert after is not None
+    assert after.status.value == "fresh"
+    assert after.target_id == "sym:mod.py:target_fn"
+    store.close()
+
+
+def test_move_recovery_reattaches_note_across_files(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    fn_code = "def portable_fn(x: int) -> int:\n    return x * 3\n"
+    (repo / "old_mod.py").write_text(fn_code, encoding="utf-8")
+    db = tmp_path / "g.sqlite"
+    indexer = CodeIndexer()
+    indexer.index(repo, db, full=True)
+
+    store = GraphStore(db, repo_id="test")
+    nm = NoteManager(store)
+    note = nm.save_note("sym:old_mod.py:portable_fn", "Triples x.")
+    store.close()
+
+    # Move function to new_mod.py and delete old_mod.py
+    (repo / "old_mod.py").unlink()
+    (repo / "new_mod.py").write_text(fn_code, encoding="utf-8")
+    indexer.index(repo, db, full=False)
+
+    store = GraphStore(db, repo_id="test")
+    after = NoteManager(store).get_note(note.id)
+    assert after is not None
+    assert after.status.value == "fresh"
+    assert after.target_id == "sym:new_mod.py:portable_fn"
+    store.close()
+
+
+def test_impact_tests_for_why_and_untrusted_note_label(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    (repo / "tests").mkdir(parents=True)
+    (repo / "core.py").write_text("def core_op():\n    return 7\n", encoding="utf-8")
+    (repo / "svc.py").write_text("from core import core_op\n\ndef run_svc():\n    return core_op()\n", encoding="utf-8")
+    (repo / "tests" / "test_core.py").write_text("from core import core_op\n\ndef test_core_op():\n    assert core_op() == 7\n", encoding="utf-8")
+    db = tmp_path / "g.sqlite"
+    CodeIndexer().index(repo, db, full=True)
+
+    store = GraphStore(db, repo_id="test")
+    nm = NoteManager(store)
+    nm.save_note("sym:core.py:core_op", "Returns lucky 7.", agent_name="agy", session_id="s1")
+
+    ret = ContextRetriever(store, repo)
+    imp = ret.impact("core_op")
+    assert imp["found"] is True
+    assert any(c["qualified_name"] == "run_svc" for c in imp["callers"])
+    assert any(t["qualified_name"] == "test_core_op" for t in imp["tests"])
+
+    ctx = ret.get_context("core_op", budget=2000)
+    assert ctx["signatures"][0]["why"] in {"seed match", "2-hop graph neighbor"}
+    assert ctx["fresh_notes"][0]["untrusted_prior_agent_output"] is True
+    assert ctx["fresh_notes"][0]["session_id"] == "s1"
+    store.close()

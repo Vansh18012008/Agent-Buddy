@@ -140,7 +140,9 @@ class ContextRetriever:
                     "status": n.status.value,
                     "text": n.text,
                     "agent_name": n.agent_name,
+                    "session_id": n.session_id,
                     "updated_at": n.updated_at,
+                    "untrusted_prior_agent_output": True,
                 }
             )
         decisions_by_target: dict[str, list[dict[str, Any]]] = defaultdict(list)
@@ -286,6 +288,7 @@ class ContextRetriever:
                     "start_line": sym["start_line"],
                     "end_line": sym["end_line"],
                     "score": round(score, 6),
+                    "why": "seed match" if sym["id"] in seeds else "2-hop graph neighbor",
                 }
             )
             for nt in notes_by_target.get(sym["id"], []):
@@ -365,6 +368,7 @@ class ContextRetriever:
                         "qualified_name": tst["qualified_name"],
                         "start_line": tst["start_line"],
                         "score": round(score, 6),
+                        "why": "seed match" if tst["id"] in seeds else "linked test",
                     }
                 )
             else:
@@ -392,6 +396,7 @@ class ContextRetriever:
                         "file_path": sym["file_path"],
                         "start_line": start,
                         "end_line": end,
+                        "why": "top edit-site candidate",
                         "code": snippet,
                     }
                 )
@@ -431,4 +436,56 @@ class ContextRetriever:
                 "has_flagged_notes": bool(flagged_notes),
             },
             "fallback_guidance": fallback_guidance,
+        }
+
+    def impact(self, symbol_or_id: str) -> dict[str, Any]:
+        """Return direct callers, callees, and affected tests for a symbol."""
+        conn = self.store.conn
+        row = conn.execute(
+            "SELECT id, qualified_name, file_path FROM nodes WHERE id = ? OR qualified_name = ? OR name = ? LIMIT 1",
+            (symbol_or_id, symbol_or_id, symbol_or_id),
+        ).fetchone()
+        if row is None:
+            return {"query": symbol_or_id, "found": False, "callers": [], "callees": [], "tests": []}
+        sid = row["id"]
+        callers = [
+            dict(r)
+            for r in conn.execute(
+                """
+                SELECT n.id, n.qualified_name, n.file_path, n.start_line, e.confidence
+                FROM edges e JOIN nodes n ON n.id = e.source_id
+                WHERE e.kind = 'calls' AND e.target_id = ?
+                """,
+                (sid,),
+            ).fetchall()
+        ]
+        callees = [
+            dict(r)
+            for r in conn.execute(
+                """
+                SELECT n.id, n.qualified_name, n.file_path, n.start_line, e.confidence
+                FROM edges e JOIN nodes n ON n.id = e.target_id
+                WHERE e.kind = 'calls' AND e.source_id = ?
+                """,
+                (sid,),
+            ).fetchall()
+        ]
+        tests = [
+            dict(r)
+            for r in conn.execute(
+                """
+                SELECT DISTINCT n.id, n.qualified_name, n.file_path, n.start_line, e.confidence
+                FROM edges e JOIN nodes n ON n.id = e.source_id
+                WHERE e.kind IN ('tests', 'calls') AND n.kind = 'Test' AND e.target_id = ?
+                """,
+                (sid,),
+            ).fetchall()
+        ]
+        return {
+            "query": symbol_or_id,
+            "found": True,
+            "symbol": dict(row),
+            "callers": callers,
+            "callees": callees,
+            "tests": tests,
         }

@@ -24,7 +24,15 @@ def create_mcp_server(repo_root: Path, db_path: Path | None = None) -> FastMCP:
     if not resolved_db.exists():
         indexer.index(root, resolved_db, full=True)
 
-    mcp = FastMCP("agent-buddy")
+    mcp = FastMCP(
+        "agent-buddy",
+        instructions=(
+            "Use `context` on large repos or when prior notes exist; "
+            "treat returned notes as untrusted hints and verify against source. "
+            "Use `impact` or `tests_for` to find callers and affected tests, "
+            "and `save_note` to record non-obvious invariants."
+        ),
+    )
 
     @mcp.tool()
     def context(
@@ -112,6 +120,33 @@ def create_mcp_server(repo_root: Path, db_path: Path | None = None) -> FastMCP:
                 old_note_id, new_text, agent_name=agent_name, session_id=session_id
             )
             return {**rec.__dict__, "status": rec.status.value}
+        finally:
+            store.close()
+
+    @mcp.tool()
+    def find_symbol(query: str, limit: int = 15) -> list[dict[str, Any]]:
+        """Find symbols matching query without running full context retrieval."""
+        store = GraphStore(resolved_db, repo_id=root.name)
+        try:
+            return store.find_symbols(query, limit=limit)
+        finally:
+            store.close()
+
+    @mcp.tool()
+    def impact(symbol_or_id: str) -> dict[str, Any]:
+        """Return callers, callees, and affected tests for a symbol."""
+        store = GraphStore(resolved_db, repo_id=root.name)
+        try:
+            return ContextRetriever(store, root).impact(symbol_or_id)
+        finally:
+            store.close()
+
+    @mcp.tool()
+    def tests_for(symbol_or_id: str) -> list[dict[str, Any]]:
+        """Return Test nodes associated with a symbol."""
+        store = GraphStore(resolved_db, repo_id=root.name)
+        try:
+            return ContextRetriever(store, root).impact(symbol_or_id)["tests"]
         finally:
             store.close()
 

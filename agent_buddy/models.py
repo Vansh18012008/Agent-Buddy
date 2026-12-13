@@ -57,14 +57,16 @@ def file_node_id(rel_path: str) -> str:
     return f"file:{rel_path}"
 
 
-def symbol_node_id(rel_path: str, qualified_name: str, start_line: int) -> str:
-    """Return canonical node ID for a Symbol."""
-    return f"sym:{rel_path}:{qualified_name}:{start_line}"
+def symbol_node_id(rel_path: str, qualified_name: str, occurrence: int = 1) -> str:
+    """Return canonical node ID for a Symbol (stable across line-number shifts)."""
+    base = f"sym:{rel_path}:{qualified_name}"
+    return base if occurrence <= 1 else f"{base}#{occurrence}"
 
 
-def test_node_id(rel_path: str, qualified_name: str, start_line: int) -> str:
-    """Return canonical node ID for a Test."""
-    return f"test:{rel_path}:{qualified_name}:{start_line}"
+def test_node_id(rel_path: str, qualified_name: str, occurrence: int = 1) -> str:
+    """Return canonical node ID for a Test (stable across line-number shifts)."""
+    base = f"test:{rel_path}:{qualified_name}"
+    return base if occurrence <= 1 else f"{base}#{occurrence}"
 
 
 @dataclass(frozen=True)
@@ -174,6 +176,8 @@ class ParseResult:
     content_hash: str
     has_syntax_errors: bool = False
     is_test_file: bool = False
+    mtime_ns: int = 0
+    file_size: int = 0
     symbols: list[SymbolRecord] = field(default_factory=list)
     tests: list[TestRecord] = field(default_factory=list)
     imports: list[ImportRef] = field(default_factory=list)

@@ -113,11 +113,20 @@ class GraphStore:
         self.db_path = db_path
         self.repo_id = repo_id
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        self.conn = sqlite3.connect(str(self.db_path))
+        self.conn = sqlite3.connect(str(self.db_path), timeout=30.0)
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA journal_mode=WAL;")
+        self.conn.execute("PRAGMA busy_timeout=5000;")
         self.conn.executescript(SCHEMA_SQL)
+        self._migrate_schema()
         self._init_metadata()
+
+    def _migrate_schema(self) -> None:
+        cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(files)").fetchall()}
+        if "mtime_ns" not in cols:
+            self.conn.execute("ALTER TABLE files ADD COLUMN mtime_ns INTEGER NOT NULL DEFAULT 0")
+        if "file_size" not in cols:
+            self.conn.execute("ALTER TABLE files ADD COLUMN file_size INTEGER NOT NULL DEFAULT 0")
 
     def _init_metadata(self) -> None:
         cur = self.conn.cursor()
@@ -137,6 +146,15 @@ class GraphStore:
     def get_metadata(self) -> dict[str, str]:
         rows = self.conn.execute("SELECT key, value FROM metadata").fetchall()
         return {r["key"]: r["value"] for r in rows}
+
+    def get_file_stats(self) -> dict[str, tuple[str, int, int]]:
+        rows = self.conn.execute(
+            "SELECT file_path, content_hash, mtime_ns, file_size FROM files"
+        ).fetchall()
+        return {
+            r["file_path"]: (r["content_hash"], int(r["mtime_ns"] or 0), int(r["file_size"] or 0))
+            for r in rows
+        }
 
     def get_file_hashes(self) -> dict[str, str]:
         rows = self.conn.execute("SELECT file_path, content_hash FROM files").fetchall()
@@ -174,8 +192,8 @@ class GraphStore:
         now = time.time()
         self.conn.execute(
             """
-            INSERT INTO files(file_path, language, content_hash, has_syntax_errors, is_test_file, indexed_at)
-            VALUES (?, ?, ?, ?, ?, ?)
+            INSERT INTO files(file_path, language, content_hash, has_syntax_errors, is_test_file, indexed_at, mtime_ns, file_size)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 result.file_path,
@@ -184,6 +202,8 @@ class GraphStore:
                 int(result.has_syntax_errors),
                 int(result.is_test_file),
                 now,
+                result.mtime_ns,
+                result.file_size,
             ),
         )
 

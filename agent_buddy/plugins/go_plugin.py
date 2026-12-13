@@ -54,6 +54,7 @@ class GoPlugin(LanguagePlugin):
             has_syntax_errors=root.has_error,
             is_test_file=is_test_file,
         )
+        self._occ: dict[str, int] = {}
         self._walk(root, source, rel_path, is_test_file, f"file:{rel_path}", result)
         return result
 
@@ -87,7 +88,8 @@ class GoPlugin(LanguagePlugin):
                             if type_node is not None and type_node.type == "struct_type"
                             else SymbolKind.TYPE
                         )
-                        sym_id = symbol_node_id(rel_path, name, start_line)
+                        self._occ[f"sym:{name}"] = self._occ.get(f"sym:{name}", 0) + 1
+                        sym_id = symbol_node_id(rel_path, name, self._occ[f"sym:{name}"])
                         result.symbols.append(
                             SymbolRecord(
                                 node_id=sym_id,
@@ -123,7 +125,8 @@ class GoPlugin(LanguagePlugin):
                 fn_hash = sha256_bytes(source[child.start_byte : child.end_byte])
 
                 if is_test_file and name.startswith("Test"):
-                    owner_id = test_node_id(rel_path, qname, start_line)
+                    self._occ[f"test:{qname}"] = self._occ.get(f"test:{qname}", 0) + 1
+                    owner_id = test_node_id(rel_path, qname, self._occ[f"test:{qname}"])
                     result.tests.append(
                         TestRecord(
                             node_id=owner_id,
@@ -136,7 +139,8 @@ class GoPlugin(LanguagePlugin):
                         )
                     )
                 else:
-                    owner_id = symbol_node_id(rel_path, qname, start_line)
+                    self._occ[f"sym:{qname}"] = self._occ.get(f"sym:{qname}", 0) + 1
+                    owner_id = symbol_node_id(rel_path, qname, self._occ[f"sym:{qname}"])
                     result.symbols.append(
                         SymbolRecord(
                             node_id=owner_id,

@@ -91,6 +91,7 @@ class JavaScriptTypeScriptPlugin(LanguagePlugin):
         )
 
         f_id = file_node_id(rel_path)
+        self._occ: dict[str, int] = {}
         self._walk(
             node=root,
             source=source,
@@ -134,7 +135,8 @@ class JavaScriptTypeScriptPlugin(LanguagePlugin):
                 qname = ".".join(new_scope)
                 start_line = child.start_point[0] + 1
                 end_line = child.end_point[0] + 1
-                sym_id = symbol_node_id(rel_path, qname, start_line)
+                self._occ[f"sym:{qname}"] = self._occ.get(f"sym:{qname}", 0) + 1
+                sym_id = symbol_node_id(rel_path, qname, self._occ[f"sym:{qname}"])
                 result.symbols.append(
                     SymbolRecord(
                         node_id=sym_id,
@@ -249,7 +251,8 @@ class JavaScriptTypeScriptPlugin(LanguagePlugin):
                 qname = ".".join(new_scope)
                 start_line = decl.start_point[0] + 1
                 end_line = decl.end_point[0] + 1
-                sym_id = symbol_node_id(rel_path, qname, start_line)
+                self._occ[f"sym:{qname}"] = self._occ.get(f"sym:{qname}", 0) + 1
+                sym_id = symbol_node_id(rel_path, qname, self._occ[f"sym:{qname}"])
                 result.symbols.append(
                     SymbolRecord(
                         node_id=sym_id,
@@ -331,7 +334,8 @@ class JavaScriptTypeScriptPlugin(LanguagePlugin):
                 start_line = node.start_point[0] + 1
                 end_line = node.end_point[0] + 1
                 if base_callee in {"it", "test"}:
-                    t_id = test_node_id(rel_path, qname, start_line)
+                    self._occ[f"test:{qname}"] = self._occ.get(f"test:{qname}", 0) + 1
+                    t_id = test_node_id(rel_path, qname, self._occ[f"test:{qname}"])
                     result.tests.append(
                         TestRecord(
                             node_id=t_id,

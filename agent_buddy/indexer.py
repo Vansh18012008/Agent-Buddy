@@ -116,14 +116,14 @@ class CodeIndexer:
             ).fetchall():
                 old_callers_by_target.setdefault(er["target_id"], set()).add(er["source_id"])
 
-            existing_hashes = {} if full else store.get_file_hashes()
+            existing_stats = {} if full else store.get_file_stats()
             if full:
                 for old_path in list(store.get_file_hashes().keys()):
                     store.delete_file_records(old_path)
 
             source_files = self._iter_source_files(repo_root)
             seen_paths = {rel for rel, _, _ in source_files}
-            deleted_paths = sorted(set(existing_hashes.keys()) - seen_paths)
+            deleted_paths = sorted(set(existing_stats.keys()) - seen_paths)
 
             for dpath in deleted_paths:
                 store.delete_file_records(dpath)
@@ -134,15 +134,29 @@ class CodeIndexer:
 
             for rel_path, full_path, plugin in source_files:
                 try:
+                    st = full_path.stat()
+                except OSError:
+                    continue
+                prev = existing_stats.get(rel_path)
+                if not full and prev is not None and prev[1] == st.st_mtime_ns and prev[2] == st.st_size and st.st_mtime_ns != 0:
+                    skipped_count += 1
+                    continue
+                try:
                     raw_bytes = full_path.read_bytes()
                 except OSError:
                     continue
                 content_hash = sha256_bytes(raw_bytes)
-                if not full and existing_hashes.get(rel_path) == content_hash:
+                if not full and prev is not None and prev[0] == content_hash:
+                    store.conn.execute(
+                        "UPDATE files SET mtime_ns = ?, file_size = ? WHERE file_path = ?",
+                        (st.st_mtime_ns, st.st_size, rel_path),
+                    )
                     skipped_count += 1
                     continue
 
                 result = plugin.parse_file(rel_path, raw_bytes)
+                result.mtime_ns = st.st_mtime_ns
+                result.file_size = st.st_size
                 store.upsert_parsed_file(result)
                 parsed_count += 1
 

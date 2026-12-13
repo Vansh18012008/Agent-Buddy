@@ -315,9 +315,28 @@ class NoteManager:
             (NoteStatus.SUPERSEDED.value,),
         ).fetchall()
 
+        # Index symbols by content_hash for move/rename recovery
+        by_hash: dict[str, list[str]] = {}
+        for nid, chash in node_hashes.items():
+            if chash:
+                by_hash.setdefault(chash, []).append(nid)
+
         for row in notes:
             tid = row["target_id"]
             if tid not in node_hashes:
+                # Move/rename recovery: if exactly one symbol has the same content_hash, re-attach
+                candidates = by_hash.get(row["target_hash"], [])
+                if len(candidates) == 1:
+                    new_tid = candidates[0]
+                    conn.execute(
+                        "UPDATE notes SET target_id = ?, status = ?, updated_at = ? WHERE id = ?",
+                        (new_tid, NoteStatus.FRESH.value, now, row["id"]),
+                    )
+                    conn.execute(
+                        "UPDATE edges SET target_id = ?, target_raw = ? WHERE source_id = ? AND kind = 'describes'",
+                        (new_tid, new_tid, row["id"]),
+                    )
+                    continue
                 if row["status"] != NoteStatus.DELETED_TARGET.value:
                     conn.execute(
                         "UPDATE notes SET status = ?, updated_at = ? WHERE id = ?",

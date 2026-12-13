@@ -69,6 +69,7 @@ class PythonPlugin(LanguagePlugin):
         )
 
         f_id = file_node_id(rel_path)
+        self._occ: dict[str, int] = {}
         self._walk(
             node=root,
             source=source,
@@ -108,7 +109,8 @@ class PythonPlugin(LanguagePlugin):
                 qname = ".".join(new_scope)
                 start_line = target.start_point[0] + 1
                 end_line = target.end_point[0] + 1
-                sym_id = symbol_node_id(rel_path, qname, start_line)
+                self._occ[f"sym:{qname}"] = self._occ.get(f"sym:{qname}", 0) + 1
+                sym_id = symbol_node_id(rel_path, qname, self._occ[f"sym:{qname}"])
                 result.symbols.append(
                     SymbolRecord(
                         node_id=sym_id,
@@ -151,7 +153,8 @@ class PythonPlugin(LanguagePlugin):
 
                 is_test_fn = is_test_file and name.startswith("test_")
                 if is_test_fn:
-                    owner_id = test_node_id(rel_path, qname, start_line)
+                    self._occ[f"test:{qname}"] = self._occ.get(f"test:{qname}", 0) + 1
+                    owner_id = test_node_id(rel_path, qname, self._occ[f"test:{qname}"])
                     result.tests.append(
                         TestRecord(
                             node_id=owner_id,
@@ -164,7 +167,8 @@ class PythonPlugin(LanguagePlugin):
                         )
                     )
                 else:
-                    owner_id = symbol_node_id(rel_path, qname, start_line)
+                    self._occ[f"sym:{qname}"] = self._occ.get(f"sym:{qname}", 0) + 1
+                    owner_id = symbol_node_id(rel_path, qname, self._occ[f"sym:{qname}"])
                     result.symbols.append(
                         SymbolRecord(
                             node_id=owner_id,
