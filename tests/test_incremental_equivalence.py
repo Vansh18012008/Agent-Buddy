@@ -1,5 +1,6 @@
 """Equivalence tests proving incremental indexing produces identical edges to full indexing."""
 
+import random
 from pathlib import Path
 
 from agent_buddy.indexer import CodeIndexer
@@ -105,3 +106,89 @@ def test_incremental_equals_full_across_edit_sequence(tmp_path: Path) -> None:
     # 7. Delete a file
     (repo / "lib.py").unlink()
     _assert_equivalent(repo, inc_db, tmp_path, 7)
+
+
+def test_randomized_incremental_equals_full_35_steps(tmp_path: Path) -> None:
+    """Randomized 35-step edit sequence verifying incremental == full at every step."""
+    rng = random.Random(2026)
+    repo = tmp_path / "rand_repo"
+    repo.mkdir()
+    inc_db = tmp_path / "rand_inc.sqlite"
+
+    mod_names = ["alpha", "beta", "gamma", "delta"]
+    fn_pool = ["get", "parse", "compute", "helper", "render"]
+
+    # State per module: imports (list[str]), funcs (dict[str, tuple[str, int]]), classes (list[str])
+    state: dict[str, dict] = {
+        m: {"exists": True, "imports": [], "funcs": {"compute": ("helper", 1)}, "classes": []}
+        for m in mod_names
+    }
+    state["alpha"]["imports"] = ["beta"]
+    state["beta"]["funcs"]["helper"] = ("compute", 2)
+
+    def _render_module(m: str) -> str:
+        st = state[m]
+        lines = [f"import {imp}" for imp in sorted(set(st["imports"]))]
+        for imp in sorted(set(st["imports"])):
+            lines.append(f"from {imp} import get")
+        lines.append("")
+        for fname, (callee, val) in sorted(st["funcs"].items()):
+            lines.append(f"def {fname}(x: int = {val}):")
+            lines.append(f"    return {callee}(x) if x else {val}")
+            lines.append("")
+        for cname in sorted(set(st["classes"])):
+            lines.append(f"class {cname}:")
+            lines.append("    def run(self):")
+            lines.append("        return 1")
+            lines.append("    def go(self):")
+            lines.append("        return self.run()")
+            lines.append("")
+        return "\n".join(lines) or "# empty\n"
+
+    for m in mod_names:
+        (repo / f"{m}.py").write_text(_render_module(m), encoding="utf-8")
+
+    CodeIndexer().index(repo, inc_db, full=True)
+    _assert_equivalent(repo, inc_db, tmp_path, 0)
+
+    for step in range(1, 36):
+        m = rng.choice(mod_names)
+        op = rng.choice(["add_fn", "del_fn", "body_edit", "toggle_import", "toggle_class", "toggle_file"])
+        st = state[m]
+
+        if op == "toggle_file" and m != "alpha":
+            st["exists"] = not st["exists"]
+            p = repo / f"{m}.py"
+            if st["exists"]:
+                p.write_text(_render_module(m), encoding="utf-8")
+            elif p.exists():
+                p.unlink()
+        else:
+            if not st["exists"]:
+                st["exists"] = True
+            if op == "add_fn":
+                fn = rng.choice(fn_pool)
+                callee = rng.choice(fn_pool)
+                st["funcs"][fn] = (callee, rng.randint(1, 99))
+            elif op == "del_fn" and st["funcs"]:
+                fn = rng.choice(list(st["funcs"].keys()))
+                del st["funcs"][fn]
+            elif op == "body_edit" and st["funcs"]:
+                fn = rng.choice(list(st["funcs"].keys()))
+                callee, _ = st["funcs"][fn]
+                st["funcs"][fn] = (callee, rng.randint(100, 999))
+            elif op == "toggle_import":
+                other = rng.choice([x for x in mod_names if x != m])
+                if other in st["imports"]:
+                    st["imports"].remove(other)
+                else:
+                    st["imports"].append(other)
+            elif op == "toggle_class":
+                cname = rng.choice(["Worker", "Runner"])
+                if cname in st["classes"]:
+                    st["classes"].remove(cname)
+                else:
+                    st["classes"].append(cname)
+            (repo / f"{m}.py").write_text(_render_module(m), encoding="utf-8")
+
+        _assert_equivalent(repo, inc_db, tmp_path, step)

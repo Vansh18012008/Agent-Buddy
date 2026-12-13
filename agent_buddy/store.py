@@ -156,6 +156,7 @@ class GraphStore:
         self.conn = sqlite3.connect(str(self.db_path), timeout=30.0)
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA journal_mode=WAL;")
+        self.conn.execute("PRAGMA synchronous=NORMAL;")
         self.conn.execute("PRAGMA busy_timeout=5000;")
         self.conn.executescript(SCHEMA_SQL)
         self._migrate_schema()
@@ -246,15 +247,16 @@ class GraphStore:
                 ph = ",".join("?" for _ in chunk)
                 self.conn.execute(f"DELETE FROM nodes_fts WHERE rowid IN ({ph})", chunk)
             self.conn.execute("DELETE FROM fts_map WHERE file_path = ?", (file_path,))
-        else:
+        elif owned_ids:
             self.conn.execute("DELETE FROM nodes_fts WHERE file_path = ?", (file_path,))
         self.conn.execute("DELETE FROM call_sites WHERE file_path = ?", (file_path,))
         self.conn.execute("DELETE FROM file_imports WHERE file_path = ?", (file_path,))
         self.conn.execute("DELETE FROM files WHERE file_path = ?", (file_path,))
 
-    def upsert_parsed_file(self, result: ParseResult) -> None:
+    def upsert_parsed_file(self, result: ParseResult, *, skip_delete: bool = False) -> None:
         """Replace file, symbol, and test nodes for a single parsed file."""
-        self.delete_file_records(result.file_path, keep_incoming=True)
+        if not skip_delete:
+            self.delete_file_records(result.file_path, keep_incoming=True)
         now = time.time()
         self.conn.execute(
             """
@@ -274,11 +276,7 @@ class GraphStore:
         )
 
         f_id = file_node_id(result.file_path)
-        self.conn.execute(
-            """
-            INSERT INTO nodes(id, kind, name, qualified_name, symbol_kind, signature, file_path, start_line, end_line, content_hash, extra_json)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
+        node_rows: list[tuple[Any, ...]] = [
             (
                 f_id,
                 NodeKind.FILE.value,
@@ -297,16 +295,63 @@ class GraphStore:
                         "is_test_file": result.is_test_file,
                     }
                 ),
-            ),
+            )
+        ]
+        fts_rows: list[tuple[str, str, str, str, str]] = [
+            (f_id, Path(result.file_path).name, result.file_path, result.file_path, "")
+        ]
+        for sym in result.symbols:
+            node_rows.append(
+                (
+                    sym.node_id,
+                    NodeKind.SYMBOL.value,
+                    sym.name,
+                    sym.qualified_name,
+                    sym.kind.value,
+                    sym.signature,
+                    sym.file_path,
+                    sym.start_line,
+                    sym.end_line,
+                    sym.content_hash,
+                    None,
+                )
+            )
+            fts_rows.append((sym.node_id, sym.name, sym.qualified_name, sym.file_path, sym.signature))
+        for tst in result.tests:
+            node_rows.append(
+                (
+                    tst.node_id,
+                    NodeKind.TEST.value,
+                    tst.name,
+                    tst.qualified_name,
+                    "test",
+                    None,
+                    tst.file_path,
+                    tst.start_line,
+                    tst.end_line,
+                    tst.content_hash,
+                    json.dumps({"last_result": tst.last_result}),
+                )
+            )
+            fts_rows.append((tst.node_id, tst.name, tst.qualified_name, tst.file_path, ""))
+
+        self.conn.executemany(
+            """
+            INSERT OR REPLACE INTO nodes(id, kind, name, qualified_name, symbol_kind, signature, file_path, start_line, end_line, content_hash, extra_json)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            node_rows,
+        )
+        prev_max_rid = self.conn.execute("SELECT COALESCE(MAX(rowid), 0) FROM nodes_fts").fetchone()[0]
+        self.conn.executemany(
+            "INSERT INTO nodes_fts(id, name, qualified_name, file_path, signature) VALUES (?, ?, ?, ?, ?)",
+            fts_rows,
+        )
+        self.conn.execute(
+            "INSERT INTO fts_map(file_path, fts_rowid) SELECT ?, rowid FROM nodes_fts WHERE rowid > ?",
+            (result.file_path, prev_max_rid),
         )
 
-        fts_rowids: list[int] = []
-        cur = self.conn.execute(
-            "INSERT INTO nodes_fts(id, name, qualified_name, file_path, signature) VALUES (?, ?, ?, ?, ?)",
-            (f_id, Path(result.file_path).name, result.file_path, result.file_path, ""),
-        )
-        if cur.lastrowid is not None:
-            fts_rowids.append(cur.lastrowid)
         if result.imports:
             self.conn.executemany(
                 "INSERT INTO file_imports(file_path, module_spec, is_relative, relative_level, line) VALUES (?, ?, ?, ?, ?)",
@@ -330,65 +375,6 @@ class GraphStore:
                     )
                     for c in result.calls
                 ],
-            )
-
-        for sym in result.symbols:
-            self.conn.execute(
-                """
-                INSERT OR REPLACE INTO nodes(id, kind, name, qualified_name, symbol_kind, signature, file_path, start_line, end_line, content_hash, extra_json)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    sym.node_id,
-                    NodeKind.SYMBOL.value,
-                    sym.name,
-                    sym.qualified_name,
-                    sym.kind.value,
-                    sym.signature,
-                    sym.file_path,
-                    sym.start_line,
-                    sym.end_line,
-                    sym.content_hash,
-                    None,
-                ),
-            )
-            cur = self.conn.execute(
-                "INSERT INTO nodes_fts(id, name, qualified_name, file_path, signature) VALUES (?, ?, ?, ?, ?)",
-                (sym.node_id, sym.name, sym.qualified_name, sym.file_path, sym.signature),
-            )
-            if cur.lastrowid is not None:
-                fts_rowids.append(cur.lastrowid)
-
-        for tst in result.tests:
-            self.conn.execute(
-                """
-                INSERT OR REPLACE INTO nodes(id, kind, name, qualified_name, symbol_kind, signature, file_path, start_line, end_line, content_hash, extra_json)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    tst.node_id,
-                    NodeKind.TEST.value,
-                    tst.name,
-                    tst.qualified_name,
-                    "test",
-                    None,
-                    tst.file_path,
-                    tst.start_line,
-                    tst.end_line,
-                    tst.content_hash,
-                    json.dumps({"last_result": tst.last_result}),
-                ),
-            )
-            cur = self.conn.execute(
-                "INSERT INTO nodes_fts(id, name, qualified_name, file_path, signature) VALUES (?, ?, ?, ?, ?)",
-                (tst.node_id, tst.name, tst.qualified_name, tst.file_path, ""),
-            )
-            if cur.lastrowid is not None:
-                fts_rowids.append(cur.lastrowid)
-        if fts_rowids:
-            self.conn.executemany(
-                "INSERT INTO fts_map(file_path, fts_rowid) VALUES (?, ?)",
-                [(result.file_path, rid) for rid in fts_rowids],
             )
 
     def insert_edges(self, edges: list[EdgeRecord]) -> None:

@@ -209,7 +209,7 @@ class CodeIndexer:
                     old_sym_set = old_syms_by_file.get(rel_path, set()) if not full else set()
                     for _, sname, _ in old_sym_set ^ new_sym_set:
                         sym_diff_names.add(sname)
-                store.upsert_parsed_file(result)
+                store.upsert_parsed_file(result, skip_delete=full)
                 parsed_count += 1
 
             # Incremental O(affected_files) edge resolution for small edits; full rebuild on full/bulk/delete

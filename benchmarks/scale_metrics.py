@@ -44,6 +44,9 @@ def measure_repo(name: str, repo_root: Path, queries: list[str], repeats: int = 
     full_times: list[float] = []
     noop_times: list[float] = []
     one_change_times: list[float] = []
+    structural_times: list[float] = []
+    structural_symbol = ""
+    structural_call_sites = 0
     stats: dict[str, Any] = {}
     query_metrics: list[dict[str, Any]] = []
     full_rep = None
@@ -84,6 +87,42 @@ def measure_repo(name: str, repo_root: Path, queries: list[str], repeats: int = 
                     t2 = time.perf_counter()
                     indexer.index(repo_root, db_path, full=False)
                     one_change_times.append(round((time.perf_counter() - t2) * 1000, 2))
+
+                # Measure worst-case structural edit (remove/re-add highest-fan-in symbol name)
+                s_tmp = GraphStore(db_path, repo_id=name)
+                top_row = s_tmp.conn.execute(
+                    """
+                    SELECT n.id, n.name, n.file_path, cs.cnt
+                    FROM nodes n
+                    JOIN (
+                        SELECT short_name, COUNT(*) AS cnt
+                        FROM call_sites
+                        WHERE short_name != ''
+                        GROUP BY short_name
+                    ) cs ON cs.short_name = n.name
+                    WHERE n.kind = 'Symbol'
+                    ORDER BY cs.cnt DESC
+                    LIMIT 1
+                    """
+                ).fetchone()
+                s_tmp.close()
+                if top_row is not None:
+                    structural_symbol = str(top_row["name"])
+                    structural_call_sites = int(top_row["cnt"])
+                    target_sym_id = str(top_row["id"])
+                    target_fpath = str(top_row["file_path"])
+                    for _ in range(3):
+                        s_tmp = GraphStore(db_path, repo_id=name)
+                        s_tmp.conn.execute("DELETE FROM nodes WHERE id = ?", (target_sym_id,))
+                        s_tmp.conn.execute(
+                            "UPDATE files SET content_hash = 'dirty', mtime_ns = 0 WHERE file_path = ?",
+                            (target_fpath,),
+                        )
+                        s_tmp.conn.commit()
+                        s_tmp.close()
+                        t3 = time.perf_counter()
+                        indexer.index(repo_root, db_path, full=False)
+                        structural_times.append(round((time.perf_counter() - t3) * 1000, 2))
 
             if rep_idx == repeats - 1:
                 store = GraphStore(db_path, repo_id=name)
@@ -141,6 +180,9 @@ def measure_repo(name: str, repo_root: Path, queries: list[str], repeats: int = 
         "one_file_p95_ms": one_p95_ms,
         "one_file_max_ms": one_max_ms,
         "one_file_sample_count": len(sorted_one),
+        "structural_edit_symbol": structural_symbol,
+        "structural_edit_call_sites": structural_call_sites,
+        "structural_edit_median_ms": round(statistics.median(structural_times), 2) if structural_times else 0.0,
         "noop_skipped": noop_rep.skipped_unchanged,
         "db_size_mb": db_mb,
         "edges_breakdown": stats["edges"],
