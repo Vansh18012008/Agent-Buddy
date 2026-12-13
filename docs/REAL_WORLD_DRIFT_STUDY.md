@@ -64,7 +64,20 @@ Across **35 active repositories**, **1,218 documented anchors**, and **668 code-
 
 ---
 
-## 5. Real-World Examples Observed
+## 5. How Accurate & Precise Are These Alerts?
+
+A natural follow-up question is: *when Agent Buddy flags a doc as `STALE` or `CHECK`, can developers trust the alert, or is it noisy?* Across our companion zero-LLM accuracy benchmarks:
+
+| Quality Dimension | Measured Score | What It Means in Practice |
+| --- | ---: | --- |
+| **Semantic vs. Cosmetic `STALE` Accuracy** ([eval_staleness_ablation.py](../benchmarks/eval_staleness_ablation.py)) | **100% True Positive / 0% False Positive** | Adding comments, docstrings, or reformatting whitespace never triggers `STALE` (whereas raw-byte hashing triggers **100% false positives**). |
+| **Caller `CHECK`-Flag Precision** ([score_balanced_labels.py](../benchmarks/score_balanced_labels.py)) | **80.0% per-commit macro precision** (95% CI `[61.7%, 95.0%]`; **77.4%** pooled, `41/53`) | Blind hand-labelling of `53` cluster-balanced `CHECK` events across `20` `pallets/flask` commits shows ~4 out of 5 ripple-effect warnings reflect genuine behavioral/signature changes. |
+| **Internal Call-Graph Recall** ([eval_call_recall.py](../benchmarks/eval_call_recall.py)) | **91.1% overall recall (`163/179`)** | Against Python `ast`+MRO ground truth in `src/flask/`: **100.0%** cross-file imports (`31/31`), **100.0%** inherited `self.` calls (`19/19`), **90.3%** same-class `self.` calls (`84/93`), and **80.0%** same-file bare calls (`28/35`). |
+| **Incremental = Full Equivalence** ([eval_flask_replay.py](../benchmarks/eval_flask_replay.py)) | **100 / 100 real commits** (`0` divergences) | Incremental indexing produces the exact same structural graph edges as a full rebuild across 100 `pallets/flask` commits and 35 randomized edit sequences. |
+
+---
+
+## 6. Real-World Examples Observed
 
 All examples below are taken directly from [benchmarks/real_doc_drift_results.json](../benchmarks/real_doc_drift_results.json):
 
@@ -86,7 +99,7 @@ All examples below are taken directly from [benchmarks/real_doc_drift_results.js
 
 ---
 
-## 6. Threats to Validity & Limitations
+## 7. Threats to Validity & Limitations
 
 - **Implicit matching vs. explicit anchors:** Real-world repos did not yet contain `<!-- agent-buddy: ... -->` comments, so we used `--implicit` mode (`doc_suggest`), which only locks unambiguous backticked symbol and file references. Prose-only rules without backticked identifiers are not covered.
 - **Structural drift vs. semantic contradiction:** A `STALE` or `CHECK` alert proves that the referenced symbol's AST (or a direct callee's AST) changed after the doc was written—not every code change invalidates every prose claim, which is why Agent Buddy surfaces warnings for human/CI review (with optional `?mode=signature` to ignore body-only edits).
@@ -94,7 +107,7 @@ All examples below are taken directly from [benchmarks/real_doc_drift_results.js
 
 ---
 
-## 7. Reproducing This Study
+## 8. Reproducing This Study
 
 ```bash
 # Run on any local directory of cloned GitHub repos
