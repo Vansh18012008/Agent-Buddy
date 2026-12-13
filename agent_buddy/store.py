@@ -112,6 +112,13 @@ CREATE VIRTUAL TABLE IF NOT EXISTS nodes_fts USING fts5(
     signature
 );
 
+CREATE TABLE IF NOT EXISTS fts_map (
+    file_path TEXT NOT NULL,
+    fts_rowid INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_fts_map_file ON fts_map(file_path);
+
 CREATE TABLE IF NOT EXISTS call_sites (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     caller_id TEXT NOT NULL,
@@ -198,7 +205,7 @@ class GraphStore:
         rows = self.conn.execute("SELECT file_path, content_hash FROM files").fetchall()
         return {r["file_path"]: r["content_hash"] for r in rows}
 
-    def delete_file_records(self, file_path: str) -> None:
+    def delete_file_records(self, file_path: str, *, keep_incoming: bool = False) -> None:
         """Remove file row, owned structural nodes, and structural edges."""
         owned_ids = [
             r["id"]
@@ -213,23 +220,41 @@ class GraphStore:
         )
         if owned_ids:
             placeholders = ",".join("?" for _ in owned_ids)
-            self.conn.execute(
-                f"DELETE FROM edges WHERE kind IN ('contains', 'imports', 'calls', 'tests') "
-                f"AND (source_id IN ({placeholders}) OR target_id IN ({placeholders}))",
-                owned_ids + owned_ids,
-            )
+            if keep_incoming:
+                self.conn.execute(
+                    f"DELETE FROM edges WHERE kind IN ('contains', 'imports', 'calls', 'tests') "
+                    f"AND source_id IN ({placeholders})",
+                    owned_ids,
+                )
+            else:
+                self.conn.execute(
+                    f"DELETE FROM edges WHERE kind IN ('contains', 'imports', 'calls', 'tests') "
+                    f"AND (source_id IN ({placeholders}) OR target_id IN ({placeholders}))",
+                    owned_ids + owned_ids,
+                )
         self.conn.execute(
             "DELETE FROM nodes WHERE file_path = ? AND kind IN ('File', 'Symbol', 'Test')",
             (file_path,),
         )
-        self.conn.execute("DELETE FROM nodes_fts WHERE file_path = ?", (file_path,))
+        rowid_rows = self.conn.execute(
+            "SELECT fts_rowid FROM fts_map WHERE file_path = ?", (file_path,)
+        ).fetchall()
+        if rowid_rows:
+            rids = [r["fts_rowid"] for r in rowid_rows]
+            for i in range(0, len(rids), 400):
+                chunk = rids[i : i + 400]
+                ph = ",".join("?" for _ in chunk)
+                self.conn.execute(f"DELETE FROM nodes_fts WHERE rowid IN ({ph})", chunk)
+            self.conn.execute("DELETE FROM fts_map WHERE file_path = ?", (file_path,))
+        else:
+            self.conn.execute("DELETE FROM nodes_fts WHERE file_path = ?", (file_path,))
         self.conn.execute("DELETE FROM call_sites WHERE file_path = ?", (file_path,))
         self.conn.execute("DELETE FROM file_imports WHERE file_path = ?", (file_path,))
         self.conn.execute("DELETE FROM files WHERE file_path = ?", (file_path,))
 
     def upsert_parsed_file(self, result: ParseResult) -> None:
         """Replace file, symbol, and test nodes for a single parsed file."""
-        self.delete_file_records(result.file_path)
+        self.delete_file_records(result.file_path, keep_incoming=True)
         now = time.time()
         self.conn.execute(
             """
@@ -275,10 +300,13 @@ class GraphStore:
             ),
         )
 
-        self.conn.execute(
+        fts_rowids: list[int] = []
+        cur = self.conn.execute(
             "INSERT INTO nodes_fts(id, name, qualified_name, file_path, signature) VALUES (?, ?, ?, ?, ?)",
             (f_id, Path(result.file_path).name, result.file_path, result.file_path, ""),
         )
+        if cur.lastrowid is not None:
+            fts_rowids.append(cur.lastrowid)
         if result.imports:
             self.conn.executemany(
                 "INSERT INTO file_imports(file_path, module_spec, is_relative, relative_level, line) VALUES (?, ?, ?, ?, ?)",
@@ -324,10 +352,12 @@ class GraphStore:
                     None,
                 ),
             )
-            self.conn.execute(
+            cur = self.conn.execute(
                 "INSERT INTO nodes_fts(id, name, qualified_name, file_path, signature) VALUES (?, ?, ?, ?, ?)",
                 (sym.node_id, sym.name, sym.qualified_name, sym.file_path, sym.signature),
             )
+            if cur.lastrowid is not None:
+                fts_rowids.append(cur.lastrowid)
 
         for tst in result.tests:
             self.conn.execute(
@@ -349,9 +379,16 @@ class GraphStore:
                     json.dumps({"last_result": tst.last_result}),
                 ),
             )
-            self.conn.execute(
+            cur = self.conn.execute(
                 "INSERT INTO nodes_fts(id, name, qualified_name, file_path, signature) VALUES (?, ?, ?, ?, ?)",
                 (tst.node_id, tst.name, tst.qualified_name, tst.file_path, ""),
+            )
+            if cur.lastrowid is not None:
+                fts_rowids.append(cur.lastrowid)
+        if fts_rowids:
+            self.conn.executemany(
+                "INSERT INTO fts_map(file_path, fts_rowid) VALUES (?, ?)",
+                [(result.file_path, rid) for rid in fts_rowids],
             )
 
     def insert_edges(self, edges: list[EdgeRecord]) -> None:

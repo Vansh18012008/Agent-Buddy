@@ -168,14 +168,19 @@ class CodeIndexer:
             else:
                 old_node_hashes = {}
                 old_callers_by_target = {}
+                old_syms_by_file: dict[str, set[tuple[str, str, str]]] = {}
                 for i in range(0, len(touched_paths), 400):
                     chunk = touched_paths[i : i + 400]
                     ph = ",".join("?" for _ in chunk)
                     for r in store.conn.execute(
-                        f"SELECT id, content_hash FROM nodes WHERE kind IN ('File', 'Symbol') AND file_path IN ({ph})",
+                        f"SELECT id, kind, name, qualified_name, file_path, content_hash FROM nodes WHERE kind IN ('File', 'Symbol') AND file_path IN ({ph})",
                         chunk,
                     ).fetchall():
                         old_node_hashes[r["id"]] = r["content_hash"]
+                        if r["kind"] == NodeKind.SYMBOL.value:
+                            old_syms_by_file.setdefault(r["file_path"], set()).add(
+                                (r["id"], r["name"], r["qualified_name"])
+                            )
                 old_ids = list(old_node_hashes.keys())
                 for i in range(0, len(old_ids), 400):
                     chunk = old_ids[i : i + 400]
@@ -190,22 +195,28 @@ class CodeIndexer:
                 store.delete_file_records(dpath)
 
             parsed_count = 0
-            changed_sym_names: set[str] = set()
+            sym_diff_names: set[str] = set()
+            has_new_file = False
             for rel_path, _, plugin, st, raw_bytes in to_parse:
                 assert raw_bytes is not None
+                if rel_path not in existing_stats:
+                    has_new_file = True
                 result = plugin.parse_file(rel_path, raw_bytes)
                 result.mtime_ns = st.st_mtime_ns
                 result.file_size = st.st_size
-                for sym in result.symbols:
-                    changed_sym_names.add(sym.name)
+                new_sym_set = {(s.node_id, s.name, s.qualified_name) for s in result.symbols}
+                if not full:
+                    old_sym_set = old_syms_by_file.get(rel_path, set()) if not full else set()
+                    for _, sname, _ in old_sym_set ^ new_sym_set:
+                        sym_diff_names.add(sname)
                 store.upsert_parsed_file(result)
                 parsed_count += 1
 
             # Incremental O(affected_files) edge resolution for small edits; full rebuild on full/bulk/delete
-            if not full and not deleted_paths and 0 < parsed_count <= 25:
+            if not full and not deleted_paths and not has_new_file and 0 < parsed_count <= 25:
                 affected = set(parsed_paths)
-                if changed_sym_names:
-                    sym_list = list(changed_sym_names)
+                if sym_diff_names:
+                    sym_list = list(sym_diff_names)
                     for i in range(0, len(sym_list), 400):
                         chunk = sym_list[i : i + 400]
                         ph = ",".join("?" for _ in chunk)

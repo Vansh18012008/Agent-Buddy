@@ -4,7 +4,9 @@
 from __future__ import annotations
 
 import json
+import math
 import os
+import random
 import statistics
 import sys
 import tempfile
@@ -62,19 +64,26 @@ def measure_repo(name: str, repo_root: Path, queries: list[str], repeats: int = 
             noop_rep = indexer.index(repo_root, db_path, full=False)
             noop_times.append(round((time.perf_counter() - t1) * 1000, 2))
 
-            # Measure 1-file-changed incremental re-index (invalidate 1 file's hash/mtime in DB)
-            s_tmp = GraphStore(db_path, repo_id=name)
-            first_f = s_tmp.conn.execute("SELECT file_path FROM files LIMIT 1").fetchone()
-            if first_f is not None:
-                s_tmp.conn.execute(
-                    "UPDATE files SET content_hash = 'dirty', mtime_ns = 0 WHERE file_path = ?",
-                    (first_f["file_path"],),
-                )
-                s_tmp.conn.commit()
-            s_tmp.close()
-            t2 = time.perf_counter()
-            indexer.index(repo_root, db_path, full=False)
-            one_change_times.append(round((time.perf_counter() - t2) * 1000, 2))
+            # Measure 1-file-changed incremental re-index across up to 30 sampled files on last repeat
+            if rep_idx == repeats - 1:
+                s_tmp = GraphStore(db_path, repo_id=name)
+                all_files = [
+                    r["file_path"]
+                    for r in s_tmp.conn.execute("SELECT file_path FROM files ORDER BY file_path").fetchall()
+                ]
+                s_tmp.close()
+                sampled = random.Random(42).sample(all_files, min(30, len(all_files)))
+                for fpath in sampled:
+                    s_tmp = GraphStore(db_path, repo_id=name)
+                    s_tmp.conn.execute(
+                        "UPDATE files SET content_hash = 'dirty', mtime_ns = 0 WHERE file_path = ?",
+                        (fpath,),
+                    )
+                    s_tmp.conn.commit()
+                    s_tmp.close()
+                    t2 = time.perf_counter()
+                    indexer.index(repo_root, db_path, full=False)
+                    one_change_times.append(round((time.perf_counter() - t2) * 1000, 2))
 
             if rep_idx == repeats - 1:
                 store = GraphStore(db_path, repo_id=name)
@@ -103,7 +112,12 @@ def measure_repo(name: str, repo_root: Path, queries: list[str], repeats: int = 
     assert full_rep is not None and noop_rep is not None
     full_s = round(statistics.median(full_times), 3)
     noop_ms = round(statistics.median(noop_times), 2)
-    one_change_ms = round(statistics.median(one_change_times), 2) if one_change_times else 0.0
+    sorted_one = sorted(one_change_times)
+    one_p50_ms = round(statistics.median(sorted_one), 2) if sorted_one else 0.0
+    one_p95_ms = (
+        sorted_one[max(0, math.ceil(0.95 * len(sorted_one)) - 1)] if sorted_one else 0.0
+    )
+    one_max_ms = max(sorted_one) if sorted_one else 0.0
     latencies = [qm["latency_ms"] for qm in query_metrics]
     symbols_count = stats["nodes"].get("Symbol", 0)
     tests_count = stats["nodes"].get("Test", 0)
@@ -122,7 +136,11 @@ def measure_repo(name: str, repo_root: Path, queries: list[str], repeats: int = 
         "files_per_second": round(full_rep.total_files_seen / max(0.001, full_s), 1),
         "symbols_per_second": round(symbols_count / max(0.001, full_s), 1),
         "noop_incremental_ms": noop_ms,
-        "one_file_changed_ms": one_change_ms,
+        "one_file_changed_ms": one_p50_ms,
+        "one_file_p50_ms": one_p50_ms,
+        "one_file_p95_ms": one_p95_ms,
+        "one_file_max_ms": one_max_ms,
+        "one_file_sample_count": len(sorted_one),
         "noop_skipped": noop_rep.skipped_unchanged,
         "db_size_mb": db_mb,
         "edges_breakdown": stats["edges"],
