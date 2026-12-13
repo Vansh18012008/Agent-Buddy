@@ -1,0 +1,163 @@
+{
+  "repos": [
+    {
+      "repo": "gravity",
+      "docs": [
+        "CLAUDE.md"
+      ],
+      "baseline_commit": "a8ea371eec",
+      "anchors_matched": 3,
+      "commits_evaluated": 7,
+      "doc_update_commits": 0,
+      "code_only_commits": 7,
+      "silent_drift_commits": 1,
+      "silent_drift_rate_pct": 14.3,
+      "final_counts": {
+        "fresh": 2,
+        "stale": 1,
+        "check": 0,
+        "deleted_target": 0,
+        "unresolved_anchor": 0,
+        "unlocked": 0
+      },
+      "sample_drift_events": [
+        {
+          "commit": "40a26f2c81",
+          "subject": "fix: guard the Windows code paths with _WIN32, not WIN32",
+          "new_findings": [
+            "CLAUDE.md::implicit::file:src/cli/gravity.c:stale"
+          ]
+        }
+      ]
+    },
+    {
+      "repo": "uchroma",
+      "docs": [
+        "AGENTS.md",
+        "CLAUDE.md"
+      ],
+      "baseline_commit": "801719baaa",
+      "anchors_matched": 109,
+      "commits_evaluated": 3,
+      "doc_update_commits": 0,
+      "code_only_commits": 3,
+      "silent_drift_commits": 1,
+      "silent_drift_rate_pct": 33.3,
+      "final_counts": {
+        "fresh": 103,
+        "stale": 0,
+        "check": 6,
+        "deleted_target": 0,
+        "unresolved_anchor": 0,
+        "unlocked": 0
+      },
+      "sample_drift_events": [
+        {
+          "commit": "ab05c7fe4a",
+          "subject": "fix(hid): add timeouts to prevent hanging on misbehaving USB devices",
+          "new_findings": [
+            "AGENTS.md::implicit::file:uchroma/server/device_base.py:check",
+            "AGENTS.md::implicit::file:uchroma/server/device_manager.py:check",
+            "CLAUDE.md::implicit::file:uchroma/server/device_base.py:check",
+            "CLAUDE.md::implicit::file:uchroma/server/device_manager.py:check",
+            "docs/developers/architecture.md::implicit::file:uchroma/server/device_base.py:check",
+            "docs/developers/architecture.md::implicit::file:uchroma/server/device_manager.py:check"
+          ]
+        }
+      ]
+    },
+    {
+      "repo": "AgentMap",
+      "docs": [
+        "AGENTS.md"
+      ],
+      "baseline_commit": "5725464d1e",
+      "anchors_matched": 120,
+      "commits_evaluated": 50,
+      "doc_update_commits": 0,
+      "code_only_commits": 50,
+      "silent_drift_commits": 3,
+      "silent_drift_rate_pct": 6.0,
+      "final_counts": {
+        "fresh": 47,
+        "stale": 60,
+        "check": 21,
+        "deleted_target": 0,
+        "unresolved_anchor": 0,
+        "unlocked": 20
+      },
+      "sample_drift_events": [
+        {
+          "commit": "6e250e2df7",
+          "subject": "fix: govern physical LLM attempts and preserve runtime lifecycle ownership (#235",
+          "new_findings": [
+            "docs/plan/E02-opentelemetry-instrumentation/E02-F03-workflow-and-llm-instrumentation/code_review/20260313-202641-T-E02-F03-002-code-review.md::implicit::file:src/agentmap/services/llm_service.py:stale",
+            "docs/plan/E02-opentelemetry-instrumentation/E02-F03-workflow-and-llm-instrumentation/code_review/20260313-202641-T-E02-F03-002-code-review.md::implicit::file:tests/unit/services/test_llm_service_telemetry.py:check",
+            "docs/plan/E02-opentelemetry-instrumentation/E02-F03-workflow-and-llm-instrumentation/code_review/20260313-202641-T-E02-F03-002-code-review.md::implicit::sym:src/agentmap/services/llm_service.py:LLMService._call_llm_with_telemetry:stale",
+            "docs/plan/E02-opentelemetry-instrumentation/E02-F03-workflow-and-llm-instrumentation/code_review/20260313-202650-T-E02-F03-004-code-review.md::implicit::sym:src/agentmap/di/container_parts/llm.py:LLMContainer._create_llm_service:check",
+            "docs/plan/E02-opentelemetry-instrumentation/E02-F03-workflow-and-llm-instrumentation/code_review/20260313-202650-T-E02-F03-004-code-review.md::implicit::sym:src/agentmap/di/container_parts/llm.py:LLMContainer:check",
+            "docs/plan/E02-opentelemetry-instrumentation/E02-F03-workflow-and-llm-instrumentation/code_review/20260313-202650-T-E02-F03-004-code-review.md::implicit::sym:src/agentmap/services/llm_service.py:LLMService.__init__:stale",
+            "docs/plan/E02-opentelemetry-instrumentation/E02-F03-workflow-and-llm-instrumentation/code_review/20260313-202650-T-E02-F03-004-code-review.md::implicit::sym:src/agentmap/services/llm_service.py:LLMService:stale",
+            "docs/plan/E02-opentelemetry-instrumentation/E02-F03-workflow-and-llm-instrumentation/code_review/20260313-202717-T-E02-F03-005-code-review.md::implicit::file:tests/integration/services/telemetry/test_e02_f03_integration.py:check",
+            "docs/plan/E02-opentelemetry-instrumentation/E02-F03-workflow-and-llm-instrumentation/qa_reports/20260313-203101-E02-F03-qa-results.md::implicit::file:tests/integration/services/telemetry/test_e02_f03_integration.py:check",
+            "docs/plan/E02-opentelemetry-instrumentation/E02-F03-workflow-and-llm-instrumentation/qa_reports/20260313-203101-E02-F03-qa-results.md::implicit::file:tests/unit/services/test_di_telemetry_wiring.py:check"
+          ]
+        },
+        {
+          "commit": "13ee240af1",
+          "subject": "fix: enforce provider exclusions through routing recovery (#262)",
+          "new_findings": [
+            "docs/plan/E02-opentelemetry-instrumentation/E02-F03-workflow-and-llm-instrumentation/code_review/20260313-202641-T-E02-F03-002-code-review.md::implicit::sym:src/agentmap/services/llm_service.py:LLMService._call_llm_core:stale",
+            "docs/plan/E02-opentelemetry-instrumentation/E02-F03-workflow-and-llm-instrumentation/code_review/20260313-202650-T-E02-F03-004-code-review.md::implicit::sym:tests/unit/services/routing/conftest.py:llm_service:check",
+            "docs/plan/bugs/B002.md::implicit::sym:src/agentmap/services/llm_service.py:LLMService._call_llm_async_core:check",
+            "docs/plan/bugs/B002.md::implicit::sym:src/agentmap/services/llm_service.py:LLMService._call_llm_core:stale",
+            "docs/plan/bugs/B002.md::implicit::sym:src/agentmap/services/llm_service.py:LLMService._call_llm_with_routing:stale",
+            "docs/plan/bugs/B005.md::implicit::file:tests/fresh_suite/unit/agents/test_llm_agent_async.py:check",
+            "docs/plan/bugs/B005.md::implicit::file:tests/fresh_suite/unit/services/test_llm_service_async.py:stale",
+            "docs/plan/bugs/B005.research-report.md::implicit::file:tests/fresh_suite/unit/services/test_llm_service_async.py:stale",
+            "docs/plan/bugs/B005.research-report.md::implicit::sym:src/agentmap/agents/builtins/llm/llm_agent.py:LLMAgent:stale",
+            "docs/plan/changes/CC-005.research-report.md::implicit::file:src/agentmap/agents/builtins/llm/llm_agent.py:stale"
+          ]
+        },
+        {
+          "commit": "3693330050",
+          "subject": "TD-052: Restore reproducible zero-error mypy gate (#263)",
+          "new_findings": [
+            "docs/plan/E02-opentelemetry-instrumentation/E02-F03-workflow-and-llm-instrumentation/code_review/20260313-202641-T-E02-F03-001-code-review.md::implicit::file:src/agentmap/services/graph/graph_runner_service.py:stale",
+            "docs/plan/E02-opentelemetry-instrumentation/E02-F03-workflow-and-llm-instrumentation/code_review/20260313-202641-T-E02-F03-001-code-review.md::implicit::file:tests/unit/services/graph/test_graph_runner_telemetry.py:check",
+            "docs/plan/E02-opentelemetry-instrumentation/E02-F03-workflow-and-llm-instrumentation/code_review/20260313-202641-T-E02-F03-002-code-review.md::implicit::sym:src/agentmap/services/llm_service.py:LLMService._record_llm_response_attributes:check",
+            "docs/plan/E02-opentelemetry-instrumentation/E02-F03-workflow-and-llm-instrumentation/code_review/20260313-202650-T-E02-F03-004-code-review.md::implicit::file:src/agentmap/di/containers.py:stale",
+            "docs/plan/E02-opentelemetry-instrumentation/E02-F03-workflow-and-llm-instrumentation/code_review/20260313-202650-T-E02-F03-004-code-review.md::implicit::sym:src/agentmap/di/container_parts/llm.py:LLMContainer._create_llm_service:stale",
+            "docs/plan/E02-opentelemetry-instrumentation/E02-F03-workflow-and-llm-instrumentation/code_review/20260313-202650-T-E02-F03-004-code-review.md::implicit::sym:src/agentmap/di/container_parts/llm.py:LLMContainer:stale",
+            "docs/plan/E02-opentelemetry-instrumentation/E02-F03-workflow-and-llm-instrumentation/code_review/20260313-202650-T-E02-F03-004-code-review.md::implicit::sym:src/agentmap/di/container_parts/telemetry.py:TelemetryContainer:stale",
+            "docs/plan/E02-opentelemetry-instrumentation/E02-F03-workflow-and-llm-instrumentation/code_review/20260313-202650-T-E02-F03-004-code-review.md::implicit::sym:src/agentmap/di/containers.py:ApplicationContainer._create_graph_runner_service:stale",
+            "docs/plan/E02-opentelemetry-instrumentation/E02-F03-workflow-and-llm-instrumentation/code_review/20260313-202650-T-E02-F03-004-code-review.md::implicit::sym:src/agentmap/di/containers.py:ApplicationContainer:stale",
+            "docs/plan/E02-opentelemetry-instrumentation/E02-F03-workflow-and-llm-instrumentation/code_review/20260313-202650-T-E02-F03-004-code-review.md::implicit::sym:src/agentmap/services/graph/graph_runner_service.py:GraphRunnerService.__init__:check"
+          ]
+        }
+      ]
+    },
+    {
+      "repo": "rust_on_nails",
+      "docs": [
+        "AGENTS.md"
+      ],
+      "baseline_commit": "295081ac82",
+      "anchors_matched": 1,
+      "commits_evaluated": 50,
+      "doc_update_commits": 0,
+      "code_only_commits": 50,
+      "silent_drift_commits": 0,
+      "silent_drift_rate_pct": 0.0,
+      "final_counts": {
+        "fresh": 0,
+        "stale": 0,
+        "check": 0,
+        "deleted_target": 0,
+        "unresolved_anchor": 0,
+        "unlocked": 0
+      },
+      "sample_drift_events": []
+    }
+  ]
+}
