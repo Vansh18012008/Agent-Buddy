@@ -1,0 +1,302 @@
+[
+  {
+    "repo": "Agent_Agent",
+    "files": 31,
+    "symbols": 171,
+    "tests": 18,
+    "total_edges": 2213,
+    "files_with_syntax_errors": 0,
+    "full_index_seconds": 0.073,
+    "files_per_second": 424.7,
+    "symbols_per_second": 2342.5,
+    "noop_incremental_ms": 2.27,
+    "noop_skipped": 31,
+    "db_size_mb": 1.188,
+    "edges_breakdown": [
+      {
+        "kind": "calls",
+        "confidence": "exact",
+        "count": 575
+      },
+      {
+        "kind": "calls",
+        "confidence": "unknown",
+        "count": 1099
+      },
+      {
+        "kind": "contains",
+        "confidence": "exact",
+        "count": 189
+      },
+      {
+        "kind": "imports",
+        "confidence": "exact",
+        "count": 80
+      },
+      {
+        "kind": "imports",
+        "confidence": "unknown",
+        "count": 124
+      },
+      {
+        "kind": "tests",
+        "confidence": "exact",
+        "count": 146
+      }
+    ],
+    "retrieval_median_ms": 8.81,
+    "retrieval_max_ms": 9.42,
+    "queries": [
+      {
+        "query": "AsyncTaskScheduler run_all",
+        "latency_ms": 9.42,
+        "seed_count": 56,
+        "signatures": 30,
+        "related_tests": 10,
+        "code_snippets": 3,
+        "used_tokens": 3706,
+        "omitted_count": 142
+      },
+      {
+        "query": "NoteManager refresh_note",
+        "latency_ms": 8.81,
+        "seed_count": 31,
+        "signatures": 30,
+        "related_tests": 10,
+        "code_snippets": 3,
+        "used_tokens": 2089,
+        "omitted_count": 142
+      },
+      {
+        "query": "ContextRetriever get_context",
+        "latency_ms": 8.76,
+        "seed_count": 23,
+        "signatures": 30,
+        "related_tests": 10,
+        "code_snippets": 3,
+        "used_tokens": 1519,
+        "omitted_count": 143
+      }
+    ]
+  },
+  {
+    "repo": "pallets/flask",
+    "files": 83,
+    "symbols": 1225,
+    "tests": 397,
+    "total_edges": 6233,
+    "files_with_syntax_errors": 0,
+    "full_index_seconds": 0.182,
+    "files_per_second": 456.0,
+    "symbols_per_second": 6730.8,
+    "noop_incremental_ms": 6.88,
+    "noop_skipped": 83,
+    "db_size_mb": 3.273,
+    "edges_breakdown": [
+      {
+        "kind": "calls",
+        "confidence": "exact",
+        "count": 599
+      },
+      {
+        "kind": "calls",
+        "confidence": "heuristic",
+        "count": 475
+      },
+      {
+        "kind": "calls",
+        "confidence": "unknown",
+        "count": 2408
+      },
+      {
+        "kind": "contains",
+        "confidence": "exact",
+        "count": 1622
+      },
+      {
+        "kind": "imports",
+        "confidence": "exact",
+        "count": 299
+      },
+      {
+        "kind": "imports",
+        "confidence": "unknown",
+        "count": 349
+      },
+      {
+        "kind": "tests",
+        "confidence": "exact",
+        "count": 229
+      },
+      {
+        "kind": "tests",
+        "confidence": "heuristic",
+        "count": 252
+      }
+    ],
+    "retrieval_median_ms": 41.95,
+    "retrieval_max_ms": 42.66,
+    "queries": [
+      {
+        "query": "url_for anchor",
+        "latency_ms": 40.97,
+        "seed_count": 84,
+        "signatures": 30,
+        "related_tests": 10,
+        "code_snippets": 3,
+        "used_tokens": 3037,
+        "omitted_count": 1192
+      },
+      {
+        "query": "send_file download_name",
+        "latency_ms": 41.95,
+        "seed_count": 183,
+        "signatures": 30,
+        "related_tests": 10,
+        "code_snippets": 3,
+        "used_tokens": 2735,
+        "omitted_count": 1192
+      },
+      {
+        "query": "get_flashed_messages",
+        "latency_ms": 41.41,
+        "seed_count": 80,
+        "signatures": 30,
+        "related_tests": 10,
+        "code_snippets": 3,
+        "used_tokens": 1429,
+        "omitted_count": 1192
+      },
+      {
+        "query": "make_response",
+        "latency_ms": 42.48,
+        "seed_count": 84,
+        "signatures": 30,
+        "related_tests": 10,
+        "code_snippets": 3,
+        "used_tokens": 3266,
+        "omitted_count": 1192
+      },
+      {
+        "query": "RequestContext push pop",
+        "latency_ms": 42.66,
+        "seed_count": 291,
+        "signatures": 30,
+        "related_tests": 10,
+        "code_snippets": 3,
+        "used_tokens": 1949,
+        "omitted_count": 1192
+      }
+    ]
+  },
+  {
+    "repo": "typescript-eslint",
+    "files": 2882,
+    "symbols": 29557,
+    "tests": 1000,
+    "total_edges": 156595,
+    "files_with_syntax_errors": 274,
+    "full_index_seconds": 7.833,
+    "files_per_second": 367.9,
+    "symbols_per_second": 3773.4,
+    "noop_incremental_ms": 212.12,
+    "noop_skipped": 2882,
+    "db_size_mb": 143.789,
+    "edges_breakdown": [
+      {
+        "kind": "calls",
+        "confidence": "exact",
+        "count": 30706
+      },
+      {
+        "kind": "calls",
+        "confidence": "heuristic",
+        "count": 3958
+      },
+      {
+        "kind": "calls",
+        "confidence": "unknown",
+        "count": 84789
+      },
+      {
+        "kind": "contains",
+        "confidence": "exact",
+        "count": 30557
+      },
+      {
+        "kind": "imports",
+        "confidence": "exact",
+        "count": 3129
+      },
+      {
+        "kind": "imports",
+        "confidence": "unknown",
+        "count": 2215
+      },
+      {
+        "kind": "tests",
+        "confidence": "exact",
+        "count": 535
+      },
+      {
+        "kind": "tests",
+        "confidence": "heuristic",
+        "count": 706
+      }
+    ],
+    "retrieval_median_ms": 2064.81,
+    "retrieval_max_ms": 2209.86,
+    "queries": [
+      {
+        "query": "ScopeManager BlockScope",
+        "latency_ms": 2132.84,
+        "seed_count": 1183,
+        "signatures": 30,
+        "related_tests": 10,
+        "code_snippets": 3,
+        "used_tokens": 1753,
+        "omitted_count": 28773
+      },
+      {
+        "query": "UsingDeclaration scope",
+        "latency_ms": 2064.81,
+        "seed_count": 1853,
+        "signatures": 30,
+        "related_tests": 10,
+        "code_snippets": 3,
+        "used_tokens": 2130,
+        "omitted_count": 28859
+      },
+      {
+        "query": "no-unused-vars satisfies",
+        "latency_ms": 2209.86,
+        "seed_count": 14925,
+        "signatures": 30,
+        "related_tests": 10,
+        "code_snippets": 3,
+        "used_tokens": 2468,
+        "omitted_count": 28558
+      },
+      {
+        "query": "import defer parse",
+        "latency_ms": 1848.26,
+        "seed_count": 1824,
+        "signatures": 30,
+        "related_tests": 10,
+        "code_snippets": 3,
+        "used_tokens": 2219,
+        "omitted_count": 28505
+      },
+      {
+        "query": "ImportExpression convert",
+        "latency_ms": 1742.53,
+        "seed_count": 1392,
+        "signatures": 14,
+        "related_tests": 10,
+        "code_snippets": 3,
+        "used_tokens": 3402,
+        "omitted_count": 28528
+      }
+    ]
+  }
+]

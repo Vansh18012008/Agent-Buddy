@@ -219,7 +219,12 @@ class ContextRetriever:
             return True
 
         # Tier 1: Signatures, fresh notes, flagged notes, and constraining decisions
+        # Cap Tier 1 to ~55% of budget (and top 30 symbols) so related_tests & edit-site code_snippets fit
+        tier1_limit = max(60, int(budget * 0.55))
         for score, sym in ranked_symbols:
+            if len(signatures) >= 30 or used_tokens >= tier1_limit:
+                omitted.append({"kind": "signature", "id": sym["id"], "qualified_name": sym["qualified_name"]})
+                continue
             sig_text = f"{sym['file_path']}:{sym['start_line']}-{sym['end_line']} {sym['qualified_name']} :: {sym['signature'] or sym['name']}"
             if not try_add(approx_tokens(sig_text)):
                 omitted.append({"kind": "signature", "id": sym["id"], "qualified_name": sym["qualified_name"]})

@@ -120,6 +120,15 @@ Pre-populating Session 1 notes (`T1`, `T5`) in [PHASE_SEVEN.md](PHASE_SEVEN.md):
 ### 3. Scheduling Dry-Run Benchmark (Phase 9)
 3 independent tasks with `0.25s` simulated model wait in [PHASE_NINE.md](PHASE_NINE.md): `sequential` (`0.964s`, `0` conflicts) vs. `scheduled_w2` (`0.688s`, `0` conflicts).
 
+### 4. Scale, Incremental & Retrieval Metrics ([benchmarks/scale_metrics.py](benchmarks/scale_metrics.py))
+Measured on `Agent_Agent`, `pallets/flask`, and `typescript-eslint` (`budget=4000`, saved in [benchmarks/scale_metrics.json](benchmarks/scale_metrics.json)):
+
+| Repository | Files | Symbols | Tests | Edges | Full index | Throughput | No-op incremental | Retrieval median | DB size |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `Agent_Agent` | 31 | 171 | 18 | 2,213 | 0.073s | 424.7 files/s | 2.27ms | 8.81ms | 1.19 MB |
+| `pallets/flask` | 83 | 1,225 | 397 | 6,233 | 0.182s | 456.0 files/s | 6.88ms | 41.95ms | 3.27 MB |
+| `typescript-eslint` | 2,882 | 29,557 | 1,000 | 156,595 | 7.833s | 367.9 files/s | 212.12ms | 2,064.81ms | 143.79 MB |
+
 ## Notebook, CI & Phase Logs
 
 - **Interactive Walkthrough Notebook:** [notebooks/Agent_Buddy_Overview.ipynb](notebooks/Agent_Buddy_Overview.ipynb)
