@@ -9,7 +9,7 @@ This file is verified on every CI run by `agent-buddy check-docs . --format gith
 
 ## Indexing & Call Resolution (`CodeIndexer`)
 <!-- agent-buddy: sym:agent_buddy/indexer.py:CodeIndexer -->
-- `CodeIndexer` uses Tree-sitter plugins (`PythonPlugin`, `JavaScriptTypeScriptPlugin`, `GoPlugin`) with AST-normalized token hashing (ignoring comments, formatting whitespace, and Python docstrings) and line-shift-stable symbol IDs (`sym:<path>:<qname>`).
+- `CodeIndexer` uses Tree-sitter plugins (`PythonPlugin`, `JavaScriptTypeScriptPlugin`, `GoPlugin`, `RustPlugin`, `JavaPlugin`, `CppPlugin`) with AST-normalized token hashing (ignoring comments, formatting whitespace, and Python docstrings) and line-shift-stable symbol IDs (`sym:<path>:<qname>`).
 - Incremental indexing must produce identical structural edges (`contains`, `imports`, `calls`, `tests`) to a full rebuild, verified across randomized edits and 100 real `pallets/flask` commits.
 
 ## Memory & Freshness (`NoteManager`)
