@@ -113,6 +113,7 @@ def main(argv: list[str] | None = None) -> int:
     p_hook = sub.add_parser("install-hook", help="Install a .git/hooks/pre-push hook running check-docs.")
     p_hook.add_argument("repo", type=Path, help="Repository root path")
     p_hook.add_argument("--strict", action="store_true", help="Pass --strict to check-docs in the hook")
+    p_hook.add_argument("--force", action="store_true", help="Overwrite an existing non-Agent-Buddy pre-push hook")
 
     args = parser.parse_args(argv)
 
@@ -138,7 +139,7 @@ def main(argv: list[str] | None = None) -> int:
             base_ref=args.base_ref,
             strict=True if args.strict else None,
         )
-        print(format_report(rep, fmt=args.fmt, strict=bool(args.strict)))
+        print(format_report(rep, fmt=args.fmt))
         return rep.exit_code
 
     if args.command == "doc-suggest":
@@ -147,17 +148,36 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "install-hook":
+        import subprocess
+
         repo_root = args.repo.resolve()
-        hooks_dir = repo_root / ".git" / "hooks"
-        if not hooks_dir.is_dir():
-            print(f"Not a git repository (missing {hooks_dir})", file=sys.stderr)
+        gp = subprocess.run(
+            ["git", "rev-parse", "--git-path", "hooks/pre-push"],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+        )
+        if gp.returncode != 0 or not gp.stdout.strip():
+            print(f"Not a git repository: {repo_root}", file=sys.stderr)
             return 2
-        hook_path = hooks_dir / "pre-push"
+        raw_hook = Path(gp.stdout.strip())
+        hook_path = raw_hook if raw_hook.is_absolute() else (repo_root / raw_hook)
+        hook_path.parent.mkdir(parents=True, exist_ok=True)
+        if hook_path.exists() and not args.force:
+            existing = hook_path.read_text(encoding="utf-8", errors="replace")
+            if "# agent-buddy-hook" not in existing:
+                print(
+                    f"Refusing to overwrite existing hook at {hook_path}; pass --force to overwrite.",
+                    file=sys.stderr,
+                )
+                return 2
         strict_flag = " --strict" if args.strict else ""
         hook_path.write_text(
             "#!/usr/bin/env bash\n"
+            "# agent-buddy-hook\n"
             "set -euo pipefail\n"
-            f'"{sys.executable}" -m agent_buddy.cli check-docs "{repo_root}"{strict_flag}\n',
+            'TOPLEVEL="$(git rev-parse --show-toplevel)"\n'
+            f'"{sys.executable}" -m agent_buddy.cli check-docs "$TOPLEVEL"{strict_flag}\n',
             encoding="utf-8",
         )
         hook_path.chmod(0o755)

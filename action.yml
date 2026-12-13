@@ -28,12 +28,16 @@ runs:
       run: python -m pip install --quiet "${{ github.action_path }}"
     - name: Check anchored docs
       shell: bash
+      env:
+        INPUT_REPO: ${{ inputs.repo }}
+        INPUT_BASE: ${{ inputs.base }}
+        INPUT_STRICT: ${{ inputs.strict }}
       run: |
-        args=(check-docs "${{ inputs.repo }}" --format github)
-        if [ -n "${{ inputs.base }}" ]; then
-          args+=(--base "${{ inputs.base }}")
+        args=(check-docs "$INPUT_REPO" --format github)
+        if [ -n "$INPUT_BASE" ]; then
+          args+=(--base "$INPUT_BASE")
         fi
-        if [ "${{ inputs.strict }}" = "true" ]; then
+        if [ "$INPUT_STRICT" = "true" ]; then
           args+=(--strict)
         fi
         python -m agent_buddy.cli "${args[@]}"

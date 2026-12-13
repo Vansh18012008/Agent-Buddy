@@ -17,6 +17,20 @@ from agent_buddy.store import GraphStore
 
 _ANCHOR_RE = re.compile(r"<!--\s*agent-buddy:\s*(.+?)\s*-->")
 _BACKTICK_RE = re.compile(r"`([A-Za-z0-9_./:-]+)`")
+_FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})")
+
+
+def _update_fence(line: str, fence: tuple[str, int] | None) -> tuple[tuple[str, int] | None, bool]:
+    m = _FENCE_RE.match(line)
+    if not m:
+        return fence, False
+    token = m.group(1)
+    ch, length = token[0], len(token)
+    if fence is None:
+        return (ch, length), True
+    if ch == fence[0] and length >= fence[1] and line.strip() == token:
+        return None, True
+    return fence, False
 
 
 @dataclass(frozen=True)
@@ -49,6 +63,7 @@ class DocCheckReport:
     counts: dict[str, int]
     findings: list[DocFinding]
     exit_code: int
+    strict: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -60,6 +75,7 @@ class DocCheckReport:
             "counts": self.counts,
             "findings": [asdict(f) for f in self.findings],
             "exit_code": self.exit_code,
+            "strict": self.strict,
         }
 
 
@@ -92,13 +108,10 @@ def parse_doc_anchors(
     for dp in paths:
         rel_doc = dp.relative_to(repo_root).as_posix()
         lines = dp.read_text(encoding="utf-8", errors="replace").splitlines()
-        in_fence = False
+        fence: tuple[str, int] | None = None
         for lineno, line in enumerate(lines, 1):
-            stripped = line.lstrip()
-            if stripped.startswith("```"):
-                in_fence = not in_fence
-                continue
-            if in_fence:
+            fence, toggled = _update_fence(line, fence)
+            if toggled or fence is not None:
                 continue
             # Strip inline code spans so literal examples like `<!-- agent-buddy: ... -->` are ignored
             cleaned = re.sub(r"`[^`]*`", "", line)
@@ -177,6 +190,14 @@ def doc_sync(
             r["file_path"]: r["content_hash"]
             for r in store.conn.execute("SELECT file_path, content_hash FROM files").fetchall()
         }
+        callees_by_caller: dict[str, dict[str, str]] = {}
+        for er in store.conn.execute(
+            "SELECT DISTINCT source_id, target_id FROM edges "
+            "WHERE kind = 'calls' AND confidence IN ('exact', 'heuristic') AND target_id IS NOT NULL"
+        ).fetchall():
+            th = node_hashes.get(er["target_id"])
+            if th:
+                callees_by_caller.setdefault(er["source_id"], {})[er["target_id"]] = th
     finally:
         store.close()
 
@@ -192,6 +213,7 @@ def doc_sync(
             "doc_path": a.doc_path,
             "target_id": a.target_id,
             "ast_hash": h,
+            "callee_hashes": dict(sorted(callees_by_caller.get(a.target_id, {}).items())),
             "locked_at_commit": head_sha,
         }
 
@@ -212,32 +234,35 @@ def _base_changed_symbols(
     indexer: CodeIndexer,
     current_node_hashes: dict[str, str],
 ) -> set[str]:
-    """Compare `<base_ref>` versions of git-changed files in memory using Tree-sitter plugins."""
+    """Compare merge-base `<base_ref>` versions of git-changed files in memory using Tree-sitter plugins."""
+    mb_res = subprocess.run(
+        ["git", "merge-base", base_ref, "HEAD"],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+    )
+    diff_target = mb_res.stdout.strip() if mb_res.returncode == 0 and mb_res.stdout.strip() else base_ref
     diff_res = subprocess.run(
-        ["git", "diff", "--name-only", base_ref],
+        ["git", "diff", "--name-only", "-z", diff_target],
         cwd=repo_root,
         capture_output=True,
         text=True,
     )
     if diff_res.returncode != 0:
-        raise RuntimeError(f"git diff against {base_ref!r} failed: {diff_res.stderr.strip()}")
+        raise RuntimeError(f"git diff against {diff_target!r} failed: {diff_res.stderr.strip()}")
 
     changed_symbols: set[str] = set()
-    for rel_path in diff_res.stdout.splitlines():
-        rel_path = rel_path.strip()
-        if not rel_path:
-            continue
+    for rel_path in [p for p in diff_res.stdout.split("\0") if p]:
         ext = Path(rel_path).suffix.lower()
         plugin = indexer._ext_map.get(ext)
         if plugin is None:
             continue
         show_res = subprocess.run(
-            ["git", "show", f"{base_ref}:{rel_path}"],
+            ["git", "show", f"{diff_target}:{rel_path}"],
             cwd=repo_root,
             capture_output=True,
         )
         if show_res.returncode != 0:
-            # Newly added file in PR -> mark current symbols in this file as changed
             for nid in current_node_hashes:
                 if nid.startswith(f"sym:{rel_path}:") or nid == f"file:{rel_path}":
                     changed_symbols.add(nid)
@@ -250,7 +275,6 @@ def _base_changed_symbols(
             cur_h = current_node_hashes.get(sym.node_id)
             if cur_h != sym.content_hash:
                 changed_symbols.add(sym.node_id)
-        # Also detect symbols added since base_ref
         base_ids = {s.node_id for s in parsed_base.symbols}
         for nid in current_node_hashes:
             if nid.startswith(f"sym:{rel_path}:") and nid not in base_ids:
@@ -264,29 +288,33 @@ def check_docs(
     *,
     base_ref: str | None = None,
     strict: bool | None = None,
+    auto_reindex: bool = True,
+    store: GraphStore | None = None,
 ) -> DocCheckReport:
     """Verify all anchored docs against `.agent-buddy-lock.json`, live AST hashes, and call graph."""
     root = repo_root.resolve()
     cfg = load_config(root)
     resolved_db = cfg.resolve_db_path(root, db_path)
     indexer = CodeIndexer(exclude_dirs=cfg.exclude_dirs)
-    indexer.index(root, resolved_db, full=not resolved_db.exists())
+    if auto_reindex or (store is None and not resolved_db.exists()):
+        indexer.index(root, resolved_db, full=not resolved_db.exists())
 
     doc_paths, anchors = parse_doc_anchors(root, cfg.doc_files, cfg.exclude_dirs)
     lock_entries = _load_lockfile(root / cfg.lock_file)
     eff_strict = cfg.fail_on_check if strict is None else strict
 
-    store = GraphStore(resolved_db, repo_id=root.name, read_only=True)
+    own_store = store is None
+    active_store = store if store is not None else GraphStore(resolved_db, repo_id=root.name, read_only=True)
     try:
         node_hashes = {
             r["id"]: r["content_hash"]
-            for r in store.conn.execute(
+            for r in active_store.conn.execute(
                 "SELECT id, content_hash FROM nodes WHERE kind IN ('File', 'Symbol')"
             ).fetchall()
         }
         file_hashes = {
             r["file_path"]: r["content_hash"]
-            for r in store.conn.execute("SELECT file_path, content_hash FROM files").fetchall()
+            for r in active_store.conn.execute("SELECT file_path, content_hash FROM files").fetchall()
         }
 
         by_hash: dict[str, list[str]] = {}
@@ -298,7 +326,6 @@ def check_docs(
         if base_ref:
             changed_targets.update(_base_changed_symbols(root, base_ref, indexer, node_hashes))
 
-        # Any locked anchor whose current hash differs or is missing also seeds caller checks
         for a in anchors:
             entry = lock_entries.get(a.anchor_key)
             cur_h, exists = _resolve_target_hash(a.target_id, node_hashes, file_hashes)
@@ -306,14 +333,13 @@ def check_docs(
                 if not exists or cur_h != entry.get("ast_hash"):
                     changed_targets.add(a.target_id)
 
-        # Direct callers of changed targets -> candidate CHECK warnings
         caller_to_changed_callees: dict[str, list[str]] = {}
         if changed_targets:
             clist = sorted(changed_targets)
             for i in range(0, len(clist), 400):
                 chunk = clist[i : i + 400]
                 ph = ",".join("?" for _ in chunk)
-                for er in store.conn.execute(
+                for er in active_store.conn.execute(
                     f"""
                     SELECT DISTINCT source_id, target_id
                     FROM edges
@@ -325,7 +351,8 @@ def check_docs(
                 ).fetchall():
                     caller_to_changed_callees.setdefault(er["source_id"], []).append(er["target_id"])
     finally:
-        store.close()
+        if own_store:
+            active_store.close()
 
     findings: list[DocFinding] = []
     counts = {
@@ -391,22 +418,39 @@ def check_docs(
             counts[status] += 1
             continue
 
-        if base_ref and a.target_id in changed_targets:
-            status = "stale"
-            findings.append(
-                DocFinding(
-                    a.doc_path,
-                    a.line,
-                    a.anchor_key,
-                    a.target_id,
-                    status,
-                    f"Target '{a.target_id}' changed vs {base_ref}; doc may be stale",
+        if entry is None and base_ref:
+            is_glob = a.target_id.startswith("file:") and any(ch in a.target_id for ch in "*?[]")
+            glob_hit = is_glob and any(
+                fnmatch.fnmatch(t[5:], a.target_id[5:])
+                for t in changed_targets
+                if t.startswith("file:")
+            )
+            if a.target_id in changed_targets or glob_hit:
+                status = "stale"
+                findings.append(
+                    DocFinding(
+                        a.doc_path,
+                        a.line,
+                        a.anchor_key,
+                        a.target_id,
+                        status,
+                        f"Target '{a.target_id}' changed vs {base_ref}; doc may be stale",
+                    )
+                )
+                counts[status] += 1
+                continue
+
+        if entry is not None and isinstance(entry.get("callee_hashes"), dict):
+            callees = tuple(
+                sorted(
+                    cid
+                    for cid, old_h in entry["callee_hashes"].items()
+                    if node_hashes.get(cid) != old_h
                 )
             )
-            counts[status] += 1
-            continue
+        else:
+            callees = tuple(sorted(set(caller_to_changed_callees.get(a.target_id, ()))))
 
-        callees = tuple(sorted(set(caller_to_changed_callees.get(a.target_id, ()))))
         if callees:
             status = "check"
             findings.append(
@@ -465,6 +509,7 @@ def check_docs(
         counts=counts,
         findings=findings,
         exit_code=exit_code,
+        strict=eff_strict,
     )
 
 
@@ -483,17 +528,17 @@ def doc_suggest(repo_root: Path, db_path: Path | None = None) -> list[dict[str, 
 
     store = GraphStore(resolved_db, repo_id=root.name, read_only=True)
     try:
-        by_qname: dict[str, str] = {}
+        by_qname: dict[str, list[str]] = {}
         by_name: dict[str, list[str]] = {}
-        by_file: dict[str, str] = {}
+        by_file: dict[str, list[str]] = {}
         for r in store.conn.execute(
             "SELECT id, kind, name, qualified_name, file_path FROM nodes WHERE kind IN ('File', 'Symbol')"
         ).fetchall():
             if r["kind"] == "File":
-                by_file[r["file_path"]] = r["id"]
-                by_file[Path(r["file_path"]).name] = r["id"]
+                by_file.setdefault(r["file_path"], []).append(r["id"])
+                by_file.setdefault(Path(r["file_path"]).name, []).append(r["id"])
             else:
-                by_qname[r["qualified_name"]] = r["id"]
+                by_qname.setdefault(r["qualified_name"], []).append(r["id"])
                 by_name.setdefault(r["name"], []).append(r["id"])
     finally:
         store.close()
@@ -504,7 +549,11 @@ def doc_suggest(repo_root: Path, db_path: Path | None = None) -> list[dict[str, 
         rel_doc = dp.relative_to(root).as_posix()
         already = anchored_by_doc.get(rel_doc, set())
         lines = dp.read_text(encoding="utf-8", errors="replace").splitlines()
+        fence: tuple[str, int] | None = None
         for lineno, line in enumerate(lines, 1):
+            fence, toggled = _update_fence(line, fence)
+            if toggled or fence is not None:
+                continue
             if _ANCHOR_RE.search(line):
                 continue
             for m in _BACKTICK_RE.finditer(line):
@@ -512,12 +561,12 @@ def doc_suggest(repo_root: Path, db_path: Path | None = None) -> list[dict[str, 
                 if len(tok) < 3:
                     continue
                 target_id: str | None = None
-                if tok in by_qname:
-                    target_id = by_qname[tok]
+                if len(by_qname.get(tok, [])) == 1:
+                    target_id = by_qname[tok][0]
                 elif len(by_name.get(tok, [])) == 1:
                     target_id = by_name[tok][0]
-                elif tok in by_file:
-                    target_id = by_file[tok]
+                elif len(by_file.get(tok, [])) == 1:
+                    target_id = by_file[tok][0]
                 if target_id and target_id not in already and (rel_doc, target_id) not in seen_sugg:
                     seen_sugg.add((rel_doc, target_id))
                     suggestions.append(
@@ -532,17 +581,23 @@ def doc_suggest(repo_root: Path, db_path: Path | None = None) -> list[dict[str, 
     return suggestions
 
 
-def format_report(report: DocCheckReport, fmt: str = "text", *, strict: bool = False) -> str:
+def _gh_escape(text: str) -> str:
+    return text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+
+def format_report(report: DocCheckReport, fmt: str = "text", *, strict: bool | None = None) -> str:
     """Format DocCheckReport as human text, JSON, or GitHub Actions annotations."""
+    eff_strict = report.strict if strict is None else strict
     if fmt == "json":
         return json.dumps(report.to_dict(), indent=2)
     if fmt == "github":
         lines: list[str] = []
         for f in report.findings:
-            if f.status in {"stale", "deleted_target", "unresolved_anchor"} or (strict and f.status == "check"):
-                lines.append(f"::error file={f.doc_path},line={f.line}::[agent-buddy] {f.status}: {f.message}")
+            msg = _gh_escape(f.message)
+            if f.status in {"stale", "deleted_target", "unresolved_anchor"} or (eff_strict and f.status == "check"):
+                lines.append(f"::error file={f.doc_path},line={f.line}::[agent-buddy] {f.status}: {msg}")
             elif f.status in {"check", "unlocked"}:
-                lines.append(f"::warning file={f.doc_path},line={f.line}::[agent-buddy] {f.status}: {f.message}")
+                lines.append(f"::warning file={f.doc_path},line={f.line}::[agent-buddy] {f.status}: {msg}")
         lines.append(
             f"Checked {report.anchors_checked} anchor(s) across {report.docs_scanned} doc(s): "
             f"fresh={report.counts['fresh']} stale={report.counts['stale']} "

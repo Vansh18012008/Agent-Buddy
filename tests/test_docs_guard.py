@@ -116,7 +116,7 @@ def test_docs_guard_base_ref_mode_and_doc_suggest_and_glob(tmp_path: Path) -> No
     rep = check_docs(repo, base_ref="main")
     by_tid = {f.target_id: f for f in rep.findings}
     assert by_tid["sym:app.py:main"].status == "check"
-    assert by_tid["file:*.py"].status == "fresh"
+    assert by_tid["file:*.py"].status == "stale"
 
     # Strict fails on CHECK, JSON serializes cleanly
     rep_strict = check_docs(repo, base_ref="main", strict=True)
@@ -160,3 +160,47 @@ def test_cli_doc_commands_and_mcp_check_docs_integration(tmp_path: Path) -> None
     assert "stale" in str(res_check)
     res_ctx = asyncio.run(mcp.call_tool("context", {"task": "add"}))
     assert "doc_warnings" in str(res_ctx)
+
+    # install-hook refuses to overwrite foreign hook without --force
+    hook_path = repo / ".git" / "hooks" / "pre-push"
+    hook_path.write_text("#!/bin/sh\necho custom\n", encoding="utf-8")
+    assert cli_main(["install-hook", str(repo)]) == 2
+    assert cli_main(["install-hook", str(repo), "--force"]) == 0
+    assert "# agent-buddy-hook" in hook_path.read_text(encoding="utf-8")
+
+
+def test_callee_hashes_in_lockfile_and_fenced_doc_suggest(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "lib.py").write_text("def unanchored_callee():\n    return 1\n", encoding="utf-8")
+    (repo / "app.py").write_text("from lib import unanchored_callee\n\ndef entry():\n    return unanchored_callee()\n", encoding="utf-8")
+    (repo / "CLAUDE.md").write_text(
+        "<!-- agent-buddy: sym:app.py:entry -->\n"
+        "`entry` calls `unanchored_callee`.\n"
+        "```python\n"
+        "`unanchored_callee`\n"
+        "```\n",
+        encoding="utf-8",
+    )
+    _init_git_repo(repo)
+    subprocess.run(["git", "add", "."], cwd=repo, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=repo, check=True)
+
+    # doc_suggest ignores fenced block and suggests unanchored_callee only once (from line 2)
+    suggs = doc_suggest(repo)
+    assert [s["line"] for s in suggs if s["identifier"] == "unanchored_callee"] == [2]
+
+    doc_sync(repo)
+    # Lockfile records callee_hashes for sym:app.py:entry
+    lock_data = json.loads((repo / ".agent-buddy-lock.json").read_text(encoding="utf-8"))
+    assert "sym:lib.py:unanchored_callee" in lock_data["anchors"]["CLAUDE.md::sym:app.py:entry"]["callee_hashes"]
+
+    # Edit unanchored callee -> lockfile-only check_docs catches CHECK even without --base!
+    (repo / "lib.py").write_text("def unanchored_callee():\n    return 99\n", encoding="utf-8")
+    rep = check_docs(repo)
+    assert rep.counts["check"] == 1
+    assert rep.findings[0].changed_callees == ("sym:lib.py:unanchored_callee",)
+
+    # doc-sync clears the check warning
+    doc_sync(repo)
+    assert check_docs(repo).counts["fresh"] == 1

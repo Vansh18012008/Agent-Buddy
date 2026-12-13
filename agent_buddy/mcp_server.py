@@ -51,7 +51,34 @@ def create_mcp_server(repo_root: Path, db_path: Path | None = None) -> FastMCP:
     ) -> dict[str, Any]:
         """Return budget-limited task context and stale/check doc anchor warnings."""
         with store_lock:
-            doc_rep = run_check_docs(root, db_path=resolved_db)
+            retriever = ContextRetriever(shared_store, root)
+            if not force:
+                pre_rep = run_check_docs(root, db_path=resolved_db, auto_reindex=False, store=shared_store)
+                pre_warnings = [
+                    {
+                        "doc_path": f.doc_path,
+                        "line": f.line,
+                        "target_id": f.target_id,
+                        "status": f.status,
+                        "message": f.message,
+                        "moved_to": f.moved_to,
+                    }
+                    for f in pre_rep.findings
+                    if f.status not in {"fresh", "unlocked"}
+                ]
+                if not pre_warnings:
+                    bypass, reason = retriever.should_bypass(cfg.min_files_for_graph)
+                    if bypass:
+                        return {
+                            "task": task,
+                            "bypassed": True,
+                            "reason": reason,
+                            "fallback_guidance": reason,
+                            "doc_warnings": [],
+                        }
+            if auto_reindex:
+                indexer.index(root, resolved_db, full=False)
+            doc_rep = run_check_docs(root, db_path=resolved_db, auto_reindex=False, store=shared_store)
             doc_warnings = [
                 {
                     "doc_path": f.doc_path,
@@ -64,19 +91,6 @@ def create_mcp_server(repo_root: Path, db_path: Path | None = None) -> FastMCP:
                 for f in doc_rep.findings
                 if f.status not in {"fresh", "unlocked"}
             ]
-            retriever = ContextRetriever(shared_store, root)
-            if not force and not doc_warnings:
-                bypass, reason = retriever.should_bypass(cfg.min_files_for_graph)
-                if bypass:
-                    return {
-                        "task": task,
-                        "bypassed": True,
-                        "reason": reason,
-                        "fallback_guidance": reason,
-                        "doc_warnings": doc_warnings,
-                    }
-            if auto_reindex:
-                indexer.index(root, resolved_db, full=False)
             eff_budget = budget if budget is not None else cfg.context_budget
             payload = retriever.get_context(task=task, budget=eff_budget)
             if doc_warnings:
@@ -87,10 +101,20 @@ def create_mcp_server(repo_root: Path, db_path: Path | None = None) -> FastMCP:
     def check_docs(
         base_ref: str | None = None,
         strict: bool = False,
+        auto_reindex: bool = True,
     ) -> dict[str, Any]:
         """Verify anchored docs (CLAUDE.md, AGENTS.md) against lockfile and call graph."""
         with store_lock:
-            return run_check_docs(root, db_path=resolved_db, base_ref=base_ref, strict=strict).to_dict()
+            if auto_reindex:
+                indexer.index(root, resolved_db, full=False)
+            return run_check_docs(
+                root,
+                db_path=resolved_db,
+                base_ref=base_ref,
+                strict=strict,
+                auto_reindex=False,
+                store=shared_store,
+            ).to_dict()
 
     @mcp.tool()
     def save_note(
