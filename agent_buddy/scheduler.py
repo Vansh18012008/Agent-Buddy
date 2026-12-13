@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import shutil
 import subprocess
 import time
@@ -191,6 +192,14 @@ class ScheduleReport:
     outcomes: list[TaskRunOutcome]
 
 
+_SAFE_TASK_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
+
+
+def _validate_task_id(task_id: str) -> None:
+    if not _SAFE_TASK_ID_RE.match(task_id) or ".." in task_id:
+        raise ValueError(f"Unsafe or invalid task id: {task_id!r}")
+
+
 def _run_git(args: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
     return subprocess.run(["git", *args], cwd=cwd, text=True, capture_output=True)
 
@@ -272,6 +281,8 @@ class AsyncTaskScheduler:
         return best_worker
 
     async def run_all(self, tasks: list[ScheduledTask]) -> ScheduleReport:
+        for t in tasks:
+            _validate_task_id(t.id)
         t_start = time.monotonic()
         by_id = {t.id: t for t in tasks}
         depths = critical_path_depths(tasks)
@@ -323,7 +334,20 @@ class AsyncTaskScheduler:
             )
             for fut in done:
                 task, owner = active_futures.pop(fut)
-                outcome = fut.result()
+                try:
+                    outcome = fut.result()
+                except Exception as exc:
+                    task.status = TaskStatus.FAILED
+                    outcome = TaskRunOutcome(
+                        task_id=task.id,
+                        status=TaskStatus.FAILED,
+                        owner=owner,
+                        elapsed_seconds=0.0,
+                        total_tokens=0,
+                        tests_passed=None,
+                        merge_conflict=False,
+                        error=str(exc),
+                    )
                 outcomes.append(outcome)
                 idle_workers.append(owner)
                 self.leases.release(task.id)
@@ -341,10 +365,13 @@ class AsyncTaskScheduler:
         )
 
     async def _execute_task(self, task: ScheduledTask, owner: str) -> TaskRunOutcome:
+        _validate_task_id(task.id)
         t0 = time.monotonic()
-        wt_root = self.repo_root / ".agent-buddy" / "worktrees"
+        wt_root = (self.repo_root / ".agent-buddy" / "worktrees").resolve()
         wt_root.mkdir(parents=True, exist_ok=True)
-        wt_path = wt_root / task.id
+        wt_path = (wt_root / task.id).resolve()
+        if not wt_path.is_relative_to(wt_root) or wt_path == wt_root:
+            raise ValueError(f"Worktree path escapes worktree root: {wt_path}")
         branch = f"agent-buddy/{task.id}"
 
         if wt_path.exists():

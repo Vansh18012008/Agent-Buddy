@@ -64,13 +64,22 @@ class AntigravityAdapter(AgentAdapter):
         if self.settings_json:
             cmd.extend(["--settings", self.settings_json])
 
-        proc = subprocess.run(
-            cmd,
-            cwd=workdir,
-            text=True,
-            capture_output=True,
-            timeout=timeout + 30,
-        )
+        try:
+            proc = subprocess.run(
+                cmd,
+                cwd=workdir,
+                text=True,
+                capture_output=True,
+                timeout=timeout + 30,
+            )
+        except subprocess.TimeoutExpired:
+            return AgentResult(
+                status="TIMEOUT",
+                answer="Antigravity CLI timed out.",
+                session_id=None,
+                token_usage=None,
+                exit_code=124,
+            )
         result_obj: dict[str, Any] = {}
         for line in proc.stdout.splitlines():
             line_s = line.strip()

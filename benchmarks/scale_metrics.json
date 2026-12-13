@@ -1,81 +1,81 @@
 [
   {
     "repo": "Agent_Agent",
-    "files": 31,
-    "symbols": 172,
-    "tests": 18,
-    "total_edges": 2243,
+    "files": 36,
+    "symbols": 186,
+    "tests": 26,
+    "total_edges": 2822,
     "files_with_syntax_errors": 0,
-    "full_index_seconds": 0.074,
-    "files_per_second": 418.9,
-    "symbols_per_second": 2324.3,
-    "noop_incremental_ms": 2.3,
-    "noop_skipped": 31,
-    "db_size_mb": 1.207,
+    "full_index_seconds": 0.153,
+    "files_per_second": 235.3,
+    "symbols_per_second": 1215.7,
+    "noop_incremental_ms": 5.29,
+    "noop_skipped": 36,
+    "db_size_mb": 1.496,
     "edges_breakdown": [
       {
         "kind": "calls",
         "confidence": "exact",
-        "count": 576
+        "count": 747
       },
       {
         "kind": "calls",
         "confidence": "unknown",
-        "count": 1127
+        "count": 1385
       },
       {
         "kind": "contains",
         "confidence": "exact",
-        "count": 190
+        "count": 212
       },
       {
         "kind": "imports",
         "confidence": "exact",
-        "count": 80
+        "count": 106
       },
       {
         "kind": "imports",
         "confidence": "unknown",
-        "count": 124
+        "count": 153
       },
       {
         "kind": "tests",
         "confidence": "exact",
-        "count": 146
+        "count": 219
       }
     ],
-    "retrieval_median_ms": 6.03,
-    "retrieval_max_ms": 9.53,
+    "retrieval_median_ms": 13.07,
+    "retrieval_max_ms": 18.36,
     "queries": [
       {
         "query": "AsyncTaskScheduler run_all",
-        "latency_ms": 9.53,
+        "latency_ms": 18.36,
         "seed_count": 50,
         "signatures": 15,
         "related_tests": 5,
         "code_snippets": 2,
-        "used_tokens": 2855,
-        "omitted_count": 150
+        "used_tokens": 3074,
+        "omitted_count": 159
       },
       {
         "query": "NoteManager refresh_note",
-        "latency_ms": 6.03,
-        "seed_count": 31,
+        "latency_ms": 13.07,
+        "seed_count": 33,
         "signatures": 15,
         "related_tests": 5,
         "code_snippets": 2,
-        "used_tokens": 3910,
-        "omitted_count": 103
+        "used_tokens": 1088,
+        "omitted_count": 116
       },
       {
         "query": "ContextRetriever get_context",
-        "latency_ms": 5.38,
-        "seed_count": 24,
+        "latency_ms": 11.93,
+        "seed_count": 29,
         "signatures": 15,
         "related_tests": 5,
         "code_snippets": 2,
-        "used_tokens": 3704,
-        "omitted_count": 82
+        "used_tokens": 910,
+        "omitted_count": 97
       }
     ]
   },
@@ -86,10 +86,10 @@
     "tests": 397,
     "total_edges": 6233,
     "files_with_syntax_errors": 0,
-    "full_index_seconds": 0.177,
-    "files_per_second": 468.9,
-    "symbols_per_second": 6920.9,
-    "noop_incremental_ms": 6.23,
+    "full_index_seconds": 0.291,
+    "files_per_second": 285.2,
+    "symbols_per_second": 4209.6,
+    "noop_incremental_ms": 12.43,
     "noop_skipped": 83,
     "db_size_mb": 3.273,
     "edges_breakdown": [
@@ -134,12 +134,12 @@
         "count": 252
       }
     ],
-    "retrieval_median_ms": 19.0,
-    "retrieval_max_ms": 21.3,
+    "retrieval_median_ms": 32.18,
+    "retrieval_max_ms": 36.93,
     "queries": [
       {
         "query": "url_for anchor",
-        "latency_ms": 19.0,
+        "latency_ms": 32.18,
         "seed_count": 50,
         "signatures": 15,
         "related_tests": 5,
@@ -149,7 +149,7 @@
       },
       {
         "query": "send_file download_name",
-        "latency_ms": 21.3,
+        "latency_ms": 36.93,
         "seed_count": 50,
         "signatures": 15,
         "related_tests": 5,
@@ -159,7 +159,7 @@
       },
       {
         "query": "get_flashed_messages",
-        "latency_ms": 19.51,
+        "latency_ms": 33.69,
         "seed_count": 50,
         "signatures": 15,
         "related_tests": 5,
@@ -169,7 +169,7 @@
       },
       {
         "query": "make_response",
-        "latency_ms": 18.63,
+        "latency_ms": 32.0,
         "seed_count": 50,
         "signatures": 15,
         "related_tests": 5,
@@ -179,7 +179,7 @@
       },
       {
         "query": "RequestContext push pop",
-        "latency_ms": 18.23,
+        "latency_ms": 31.51,
         "seed_count": 50,
         "signatures": 15,
         "related_tests": 5,
@@ -196,10 +196,10 @@
     "tests": 1000,
     "total_edges": 156595,
     "files_with_syntax_errors": 274,
-    "full_index_seconds": 7.658,
-    "files_per_second": 376.3,
-    "symbols_per_second": 3859.6,
-    "noop_incremental_ms": 212.29,
+    "full_index_seconds": 12.816,
+    "files_per_second": 224.9,
+    "symbols_per_second": 2306.3,
+    "noop_incremental_ms": 442.77,
     "noop_skipped": 2882,
     "db_size_mb": 143.789,
     "edges_breakdown": [
@@ -244,12 +244,12 @@
         "count": 706
       }
     ],
-    "retrieval_median_ms": 227.9,
-    "retrieval_max_ms": 301.96,
+    "retrieval_median_ms": 377.25,
+    "retrieval_max_ms": 497.33,
     "queries": [
       {
         "query": "ScopeManager BlockScope",
-        "latency_ms": 170.25,
+        "latency_ms": 287.67,
         "seed_count": 50,
         "signatures": 15,
         "related_tests": 5,
@@ -259,7 +259,7 @@
       },
       {
         "query": "UsingDeclaration scope",
-        "latency_ms": 155.92,
+        "latency_ms": 261.85,
         "seed_count": 50,
         "signatures": 15,
         "related_tests": 5,
@@ -269,7 +269,7 @@
       },
       {
         "query": "no-unused-vars satisfies",
-        "latency_ms": 301.96,
+        "latency_ms": 497.33,
         "seed_count": 50,
         "signatures": 15,
         "related_tests": 5,
@@ -279,7 +279,7 @@
       },
       {
         "query": "import defer parse",
-        "latency_ms": 227.9,
+        "latency_ms": 377.25,
         "seed_count": 50,
         "signatures": 15,
         "related_tests": 5,
@@ -289,7 +289,7 @@
       },
       {
         "query": "ImportExpression convert",
-        "latency_ms": 239.57,
+        "latency_ms": 406.79,
         "seed_count": 50,
         "signatures": 15,
         "related_tests": 5,

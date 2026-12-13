@@ -33,7 +33,10 @@ Requires Python 3.11+:
 ```bash
 python3 -m venv .venv
 .venv/bin/python -m pip install tree-sitter tree-sitter-python tree-sitter-javascript tree-sitter-typescript tree-sitter-go "mcp>=1.2,<2.0" pytest
-echo "$PWD" > .venv/lib64/python3.14/site-packages/agent_buddy.pth
+# Option A: install editable if setuptools is present
+.venv/bin/python -m pip install --no-build-isolation --no-deps -e .
+# Option B: add repo to site-packages without setuptools (portable across Python 3.11+)
+.venv/bin/python -c "import site, pathlib; (pathlib.Path(site.getsitepackages()[0]) / 'agent_buddy.pth').write_text(str(pathlib.Path.cwd()) + '\n')"
 ```
 
 ## Configuration
@@ -127,9 +130,9 @@ Measured on `Agent_Agent`, `pallets/flask`, and `typescript-eslint` (`budget=400
 
 | Repository | Files | Symbols | Tests | Edges | Full index | Throughput | No-op incremental | Retrieval median | DB size |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `Agent_Agent` | 31 | 172 | 18 | 2,243 | 0.074s | 418.9 files/s | 2.30ms | 6.03ms | 1.21 MB |
-| `pallets/flask` | 83 | 1,225 | 397 | 6,233 | 0.177s | 468.9 files/s | 6.23ms | 19.00ms | 3.27 MB |
-| `typescript-eslint` | 2,882 | 29,557 | 1,000 | 156,595 | 7.658s | 376.3 files/s | 212.29ms | 227.90ms | 143.79 MB |
+| `Agent_Agent` | 36 | 186 | 26 | 2,822 | 0.153s | 235.3 files/s | 5.29ms | 13.07ms | 1.50 MB |
+| `pallets/flask` | 83 | 1,225 | 397 | 6,233 | 0.291s | 285.2 files/s | 12.43ms | 32.18ms | 3.27 MB |
+| `typescript-eslint` | 2,882 | 29,557 | 1,000 | 156,595 | 12.816s | 224.9 files/s | 442.77ms | 377.25ms | 143.79 MB |
 
 ### 5. Retrieval Quality (`Recall@budget`) & Staleness Ablations (Zero-LLM)
 - **Gold-file `Recall@budget` ([eval_retrieval_quality.py](benchmarks/eval_retrieval_quality.py), [retrieval_quality.json](benchmarks/retrieval_quality.json)):** On `pallets/flask`, 2-hop PPR achieves `1.000` recall (`0.900` MRR) across `1k/2k/4k/8k` budgets vs. `0.900` (`0.800` MRR) for keyword-only matching. On `typescript-eslint` (2,882 files), cold-start keyword/PPR recall is `0.10–0.20` when natural-language task prompts do not match internal symbol names—motivating symbol-tied session notes.

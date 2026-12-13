@@ -116,3 +116,89 @@ def test_viewer_404_and_xss_escaping(tmp_path: Path) -> None:
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_file_level_notes_and_decisions_reach_context(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "mod.py").write_text("def compute():\n    return 1\n", encoding="utf-8")
+    db = tmp_path / "g.sqlite"
+    CodeIndexer().index(repo, db, full=True)
+
+    store = GraphStore(db, repo_id="test")
+    nm = NoteManager(store)
+    nm.save_note("file:mod.py", "File-level note for mod.py.")
+    nm.save_decision("file:mod.py", "Keep mod.py standalone", "No DB imports.")
+    ctx = ContextRetriever(store, repo).get_context("mod.py compute", budget=2000)
+    assert any(n["text"] == "File-level note for mod.py." for n in ctx["fresh_notes"])
+    assert any(d["choice"] == "Keep mod.py standalone" for d in ctx["decisions"])
+    store.close()
+
+
+def test_caller_check_on_full_reindex_and_line_shift(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "lib.py").write_text("def callee():\n    return 1\n", encoding="utf-8")
+    (repo / "app.py").write_text("from lib import callee\n\ndef caller():\n    return callee()\n", encoding="utf-8")
+    db = tmp_path / "g.sqlite"
+    indexer = CodeIndexer()
+    indexer.index(repo, db, full=True)
+
+    store = GraphStore(db, repo_id="test")
+    nm = NoteManager(store)
+    caller_note = nm.save_note(store.find_symbols("caller")[0]["id"], "Uses callee().")
+    store.close()
+
+    # Shift callee down by 2 lines AND change its body, then run full=True re-index
+    (repo / "lib.py").write_text("\n\ndef callee():\n    return 42\n", encoding="utf-8")
+    indexer.index(repo, db, full=True)
+
+    store = GraphStore(db, repo_id="test")
+    after = NoteManager(store).get_note(caller_note.id)
+    assert after is not None and after.status.value == "check"
+    store.close()
+
+
+def test_scheduler_rejects_unsafe_task_ids_and_isolates_worker_exceptions(tmp_path: Path) -> None:
+    import asyncio
+    import subprocess
+    from agent_buddy.adapters import AgentAdapter, AntigravityAdapter
+    from agent_buddy.scheduler import AsyncTaskScheduler, TaskStatus
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-b", "main"], cwd=repo, check=True, capture_output=True)
+    subprocess.run(["git", "config", "user.name", "Test"], cwd=repo, check=True, capture_output=True)
+    subprocess.run(["git", "config", "user.email", "t@e.com"], cwd=repo, check=True, capture_output=True)
+    (repo / "a.py").write_text("def a(): return 1\n", encoding="utf-8")
+    subprocess.run(["git", "add", "."], cwd=repo, check=True, capture_output=True)
+    subprocess.run(["git", "commit", "-m", "init"], cwd=repo, check=True, capture_output=True)
+    db = repo / ".agent-buddy" / "graph.sqlite"
+    CodeIndexer().index(repo, db, full=True)
+
+    class _BoomAdapter(AgentAdapter):
+        max_parallel = 2
+        def run(self, task: str, workdir: Path, timeout: int = 300):
+            if "boom" in task:
+                raise RuntimeError("simulated worker crash")
+            from agent_buddy.adapters import AgentResult
+            return AgentResult(status="SUCCESS", answer="ok", session_id="s", token_usage={"total_tokens": 10})
+
+    sched = AsyncTaskScheduler(repo, db, _BoomAdapter(), max_workers=2)
+    with pytest.raises(ValueError, match="Unsafe or invalid task id"):
+        asyncio.run(sched.run_all([ScheduledTask("../escape", "ok")]))
+
+    rep = asyncio.run(sched.run_all([
+        ScheduledTask("t_boom", "boom", write_areas={"a.py"}),
+        ScheduledTask("t_ok", "good", write_areas={"b.py"}),
+    ]))
+    assert rep.failed == 1
+    assert rep.completed == 1
+
+    # TimeoutExpired in AntigravityAdapter returns TIMEOUT instead of raising
+    slow_py = tmp_path / "slow.py"
+    slow_py.write_text("#!/usr/bin/env python3\nimport time; time.sleep(60)\n", encoding="utf-8")
+    slow_py.chmod(0o755)
+    t_res = AntigravityAdapter(executable=str(slow_py)).run("hi", tmp_path, timeout=-29)
+    assert t_res.status == "TIMEOUT"
+    assert t_res.exit_code == 124

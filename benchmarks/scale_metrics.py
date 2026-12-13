@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import os
 import statistics
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -15,20 +16,23 @@ from agent_buddy.indexer import CodeIndexer
 from agent_buddy.retrieval import ContextRetriever
 from agent_buddy.store import GraphStore
 
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+BENCH_REPOS = Path(os.environ.get("AGENT_BUDDY_BENCH_REPOS", str(PROJECT_ROOT.parent / "Agent_Agent-benchmarks" / "repos")))
+
 REPOS: list[tuple[str, Path, list[str]]] = [
     (
         "Agent_Agent",
-        Path("/home/Vansh_1801/Desktop/Agent_Agent"),
+        PROJECT_ROOT,
         ["AsyncTaskScheduler run_all", "NoteManager refresh_note", "ContextRetriever get_context"],
     ),
     (
         "pallets/flask",
-        Path("/home/Vansh_1801/Desktop/Agent_Agent-benchmarks/repos/flask"),
+        BENCH_REPOS / "flask",
         ["url_for anchor", "send_file download_name", "get_flashed_messages", "make_response", "RequestContext push pop"],
     ),
     (
         "typescript-eslint",
-        Path("/home/Vansh_1801/Desktop/Agent_Agent-benchmarks/repos/typescript-eslint"),
+        BENCH_REPOS / "typescript-eslint",
         ["ScopeManager BlockScope", "UsingDeclaration scope", "no-unused-vars satisfies", "import defer parse", "ImportExpression convert"],
     ),
 ]
@@ -101,7 +105,12 @@ def measure_repo(name: str, repo_root: Path, queries: list[str]) -> dict[str, An
 
 
 def main() -> int:
-    results = [measure_repo(name, path, qs) for name, path, qs in REPOS if path.exists()]
+    results = []
+    for name, path, qs in REPOS:
+        if not path.exists():
+            print(f"WARNING: skipping missing repo '{name}' at {path} (set AGENT_BUDDY_BENCH_REPOS to override)", file=sys.stderr)
+            continue
+        results.append(measure_repo(name, path, qs))
     out_path = Path(__file__).resolve().parent / "scale_metrics.json"
     out_path.write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(results, indent=2))

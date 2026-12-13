@@ -104,6 +104,18 @@ class CodeIndexer:
         rid = repo_id or f"{repo_root.name}:{sha256_bytes(str(repo_root).encode())[:12]}"
         store = GraphStore(db_path=db_path, repo_id=rid)
         try:
+            old_node_hashes = {
+                r["id"]: r["content_hash"]
+                for r in store.conn.execute(
+                    "SELECT id, content_hash FROM nodes WHERE kind IN ('File', 'Symbol')"
+                ).fetchall()
+            }
+            old_callers_by_target: dict[str, set[str]] = {}
+            for er in store.conn.execute(
+                "SELECT source_id, target_id FROM edges WHERE kind = 'calls' AND confidence IN ('exact', 'heuristic') AND target_id IS NOT NULL"
+            ).fetchall():
+                old_callers_by_target.setdefault(er["target_id"], set()).add(er["source_id"])
+
             existing_hashes = {} if full else store.get_file_hashes()
             if full:
                 for old_path in list(store.get_file_hashes().keys()):
@@ -112,13 +124,6 @@ class CodeIndexer:
             source_files = self._iter_source_files(repo_root)
             seen_paths = {rel for rel, _, _ in source_files}
             deleted_paths = sorted(set(existing_hashes.keys()) - seen_paths)
-
-            old_node_hashes = {
-                r["id"]: r["content_hash"]
-                for r in store.conn.execute(
-                    "SELECT id, content_hash FROM nodes WHERE kind IN ('File', 'Symbol')"
-                ).fetchall()
-            }
 
             for dpath in deleted_paths:
                 store.delete_file_records(dpath)
@@ -187,7 +192,13 @@ class CodeIndexer:
                 for nid, old_h in old_node_hashes.items()
                 if nid not in new_node_hashes or new_node_hashes[nid] != old_h
             }
-            NoteManager(store).reconcile_freshness(extra_changed_targets=extra_changed)
+            extra_callers: set[str] = set()
+            for cid in extra_changed:
+                extra_callers.update(old_callers_by_target.get(cid, ()))
+            NoteManager(store).reconcile_freshness(
+                extra_changed_targets=extra_changed,
+                extra_caller_ids=extra_callers,
+            )
 
             store.commit()
             return IndexReport(

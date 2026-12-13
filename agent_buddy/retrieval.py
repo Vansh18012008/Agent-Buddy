@@ -236,6 +236,15 @@ class ContextRetriever:
             reverse=True,
         )
 
+        ranked_files = sorted(
+            [
+                (ppr.get(nid, 0.0) + seeds.get(nid, 0.0) * 0.1, n)
+                for nid, n in node_by_id.items()
+                if n["kind"] == NodeKind.FILE.value and (ppr.get(nid, 0.0) > 0 or nid in seeds)
+            ],
+            key=lambda x: x[0],
+            reverse=True,
+        )
         # 3. Budgeted packing
         used_tokens = 0
         signatures: list[dict[str, Any]] = []
@@ -293,6 +302,35 @@ class ContextRetriever:
                     flagged_notes.append(nt)
 
             for dec in decisions_by_target.get(sym["id"], []):
+                if dec["id"] in seen_dec_ids:
+                    continue
+                seen_dec_ids.add(dec["id"])
+                cost = approx_tokens(dec["choice"] + " " + dec["rationale"]) + 8
+                if try_add(cost):
+                    decisions.append(dec)
+                else:
+                    omitted.append({"kind": "decision", "id": dec["id"]})
+
+        # Also include notes and decisions attached to ranked File nodes (or files of ranked symbols)
+        candidate_file_ids: list[str] = [f["id"] for _, f in ranked_files]
+        for _, sym in ranked_symbols:
+            fid = f"file:{sym['file_path']}"
+            if fid not in candidate_file_ids:
+                candidate_file_ids.append(fid)
+        for fid in candidate_file_ids:
+            for nt in notes_by_target.get(fid, []):
+                if nt["id"] in seen_note_ids:
+                    continue
+                seen_note_ids.add(nt["id"])
+                cost = approx_tokens(nt["text"]) + 8
+                if not try_add(cost):
+                    omitted.append({"kind": "note", "id": nt["id"], "status": nt["status"]})
+                    continue
+                if nt["status"] == NoteStatus.FRESH.value:
+                    fresh_notes.append(nt)
+                else:
+                    flagged_notes.append(nt)
+            for dec in decisions_by_target.get(fid, []):
                 if dec["id"] in seen_dec_ids:
                     continue
                 seen_dec_ids.add(dec["id"])

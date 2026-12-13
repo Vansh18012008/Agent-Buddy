@@ -287,7 +287,11 @@ class NoteManager:
         self.store.conn.commit()
         return new_note
 
-    def reconcile_freshness(self, extra_changed_targets: set[str] | None = None) -> dict[str, int]:
+    def reconcile_freshness(
+        self,
+        extra_changed_targets: set[str] | None = None,
+        extra_caller_ids: set[str] | None = None,
+    ) -> dict[str, int]:
         """Re-evaluate note and decision freshness after an index update.
 
         - Missing target -> deleted_target
@@ -348,6 +352,7 @@ class NoteManager:
                     )
 
         # Flag fresh notes on direct callers of changed/deleted symbols as "check"
+        caller_ids_set: set[str] = set(extra_caller_ids or ())
         if changed_or_deleted:
             placeholders = ",".join("?" for _ in changed_or_deleted)
             caller_rows = conn.execute(
@@ -360,18 +365,19 @@ class NoteManager:
                 """,
                 list(changed_or_deleted),
             ).fetchall()
-            caller_ids = [r["source_id"] for r in caller_rows]
-            if caller_ids:
-                c_placeholders = ",".join("?" for _ in caller_ids)
-                cur = conn.execute(
-                    f"""
-                    UPDATE notes
-                    SET status = ?, updated_at = ?
-                    WHERE status = ? AND target_id IN ({c_placeholders})
-                    """,
-                    [NoteStatus.CHECK.value, now, NoteStatus.FRESH.value, *caller_ids],
-                )
-                counts["check"] += cur.rowcount
+            caller_ids_set.update(r["source_id"] for r in caller_rows)
+        if caller_ids_set:
+            caller_ids = list(caller_ids_set)
+            c_placeholders = ",".join("?" for _ in caller_ids)
+            cur = conn.execute(
+                f"""
+                UPDATE notes
+                SET status = ?, updated_at = ?
+                WHERE status = ? AND target_id IN ({c_placeholders})
+                """,
+                [NoteStatus.CHECK.value, now, NoteStatus.FRESH.value, *caller_ids],
+            )
+            counts["check"] += cur.rowcount
 
         conn.commit()
         return counts
