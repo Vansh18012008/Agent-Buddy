@@ -7,6 +7,7 @@ from typing import Any
 
 from mcp.server.fastmcp import FastMCP
 
+from agent_buddy.config import load_config
 from agent_buddy.indexer import CodeIndexer
 from agent_buddy.notes import NoteManager
 from agent_buddy.retrieval import ContextRetriever
@@ -16,8 +17,9 @@ from agent_buddy.store import GraphStore
 def create_mcp_server(repo_root: Path, db_path: Path | None = None) -> FastMCP:
     """Create a FastMCP server bound to repo_root and its SQLite graph DB."""
     root = repo_root.resolve()
-    resolved_db = (db_path or (root / ".agent-buddy" / "graph.sqlite")).resolve()
-    indexer = CodeIndexer()
+    cfg = load_config(root)
+    resolved_db = cfg.resolve_db_path(root, db_path)
+    indexer = CodeIndexer(exclude_dirs=cfg.exclude_dirs)
 
     if not resolved_db.exists():
         indexer.index(root, resolved_db, full=True)
@@ -25,13 +27,14 @@ def create_mcp_server(repo_root: Path, db_path: Path | None = None) -> FastMCP:
     mcp = FastMCP("agent-buddy")
 
     @mcp.tool()
-    def context(task: str, budget: int = 4000, auto_reindex: bool = True) -> dict[str, Any]:
+    def context(task: str, budget: int | None = None, auto_reindex: bool = True) -> dict[str, Any]:
         """Return budget-limited task context (signatures, fresh/flagged notes, tests, edit-site code)."""
         if auto_reindex:
             indexer.index(root, resolved_db, full=False)
         store = GraphStore(resolved_db, repo_id=root.name)
         try:
-            return ContextRetriever(store, root).get_context(task=task, budget=budget)
+            eff_budget = budget if budget is not None else cfg.context_budget
+            return ContextRetriever(store, root).get_context(task=task, budget=eff_budget)
         finally:
             store.close()
 

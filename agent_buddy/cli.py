@@ -7,6 +7,7 @@ import json
 import sys
 from pathlib import Path
 
+from agent_buddy.config import load_config
 from agent_buddy.indexer import CodeIndexer
 from agent_buddy.mcp_server import serve_stdio
 from agent_buddy.models import NoteStatus
@@ -78,7 +79,7 @@ def main(argv: list[str] | None = None) -> int:
     p_ctx.add_argument("repo", type=Path, help="Repository root path")
     p_ctx.add_argument("task", help="Task description")
     p_ctx.add_argument("--db", type=Path, default=None, help="SQLite DB path")
-    p_ctx.add_argument("--budget", type=int, default=4000, help="Approximate token budget")
+    p_ctx.add_argument("--budget", type=int, default=None, help="Approximate token budget (defaults to config)")
 
     p_srv = sub.add_parser("serve", help="Run the stdio MCP server for a repository.")
     p_srv.add_argument("repo", type=Path, help="Repository root path")
@@ -88,8 +89,10 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "index":
         repo_root = args.repo.resolve()
-        db_path = (args.db or _default_db_path(repo_root)).resolve()
-        indexer = CodeIndexer(exclude_dirs=args.exclude)
+        cfg = load_config(repo_root)
+        db_path = cfg.resolve_db_path(repo_root, args.db)
+        excludes = [*cfg.exclude_dirs, *args.exclude]
+        indexer = CodeIndexer(exclude_dirs=excludes)
         report = indexer.index(repo_root=repo_root, db_path=db_path, full=args.full)
         print(json.dumps(report.__dict__, indent=2))
         return 0
@@ -108,10 +111,12 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "context":
         repo_root = args.repo.resolve()
-        db_path = (args.db or _default_db_path(repo_root)).resolve()
+        cfg = load_config(repo_root)
+        db_path = cfg.resolve_db_path(repo_root, args.db)
+        budget = args.budget if args.budget is not None else cfg.context_budget
         store = GraphStore(db_path, repo_id=repo_root.name)
         try:
-            ctx = ContextRetriever(store, repo_root).get_context(args.task, budget=args.budget)
+            ctx = ContextRetriever(store, repo_root).get_context(args.task, budget=budget)
             print(json.dumps(ctx, indent=2))
         finally:
             store.close()
@@ -137,10 +142,12 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "context":
         repo_root = args.repo.resolve()
-        db_path = (args.db or _default_db_path(repo_root)).resolve()
+        cfg = load_config(repo_root)
+        db_path = cfg.resolve_db_path(repo_root, args.db)
+        budget = args.budget if args.budget is not None else cfg.context_budget
         store = GraphStore(db_path, repo_id=repo_root.name)
         try:
-            ctx = ContextRetriever(store, repo_root).get_context(args.task, budget=args.budget)
+            ctx = ContextRetriever(store, repo_root).get_context(args.task, budget=budget)
             print(json.dumps(ctx, indent=2))
         finally:
             store.close()

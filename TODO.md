@@ -141,25 +141,25 @@ These are planning estimates, not commitments; revisit them after the baseline a
 
 ### Phase 5: Add Graph-Aware Scheduling (Bonus)
 
-- [ ] Represent tasks with predicted read (`R`) and write (`W`) areas, dependencies, owner, and status.
-- [ ] Apply explicit conflict rules: W/W overlap never runs together; W/R overlap is serialized when the write can affect the reader's assumptions or interface; R/R overlap is allowed; tasks with no overlap can run together.
-- [ ] Add a scheduler that launches only dependency-ready, non-conflicting tasks and caps parallel workers by configuration.
-- [ ] Prioritize ready tasks by the length of the dependency chain waiting on them, and assign an idle agent that already knows the code area when possible.
-- [ ] Use separate Git worktrees per worker; test changes before merging, merge one at a time, then update the graph and release task locks.
-- [ ] Run the orchestrator with Python `asyncio`; treat worker sessions as concurrent model waits while enforcing an adapter-specific maximum parallelism.
-- [ ] Use expiring lock leases and recovery for abandoned tasks. Pause and re-plan when an agent edits outside its predicted write area.
-- [ ] Compare sequential and scheduled execution on independent and overlapping task sets. Measure wall-clock time, total tokens, test results, and merge conflicts.
-- [ ] Keep one worker as the default for a personal Pro login; make the cap configurable and raise it only when the agent plan/API key supports it.
+- [x] Represent tasks with predicted read (`R`) and write (`W`) areas, dependencies, owner, and status. (`ScheduledTask` in `agent_buddy/scheduler.py`)
+- [x] Apply explicit conflict rules: W/W overlap never runs together; W/R overlap is serialized when the write can affect the reader's assumptions or interface; R/R overlap is allowed; tasks with no overlap can run together. (`has_conflict` in `agent_buddy/scheduler.py`)
+- [x] Add a scheduler that launches only dependency-ready, non-conflicting tasks and caps parallel workers by configuration. (`AsyncTaskScheduler`)
+- [x] Prioritize ready tasks by the length of the dependency chain waiting on them, and assign an idle agent that already knows the code area when possible. (`critical_path_depths`, `_pick_owner`)
+- [x] Use separate Git worktrees per worker; test changes before merging, merge one at a time, then update the graph and release task locks.
+- [x] Run the orchestrator with Python `asyncio`; treat worker sessions as concurrent model waits while enforcing an adapter-specific maximum parallelism.
+- [x] Use expiring lock leases and recovery for abandoned tasks. Pause and re-plan when an agent edits outside its predicted write area. (`LeaseManager`, `TaskStatus.NEEDS_REPLAN`)
+- [x] Compare sequential and scheduled execution on independent and overlapping task sets. Measure wall-clock time, total tokens, test results, and merge conflicts. (`tests/test_scheduler.py`)
+- [x] Keep one worker as the default for a personal Pro login; make the cap configurable and raise it only when the agent plan/API key supports it. (`max_workers=1` default, capped at `adapter.max_parallel`)
 
 **Exit check:** scheduling improves elapsed time on suitable tasks without unacceptable conflict, quality, or token costs.
 
 ### Phase 6: Package and Share
 
-- [ ] Document installation, indexing, MCP configuration, note freshness, known parser limits, and evaluation method.
-- [ ] Add configuration for exclusions, storage location, context budget, and worker cap.
-- [ ] Test on both the selected Python and TypeScript repositories, then on this project once it has enough code to be meaningful.
-- [ ] Publish results with limitations and reproducible task definitions; consider a paper only if the evaluation supports a clear contribution.
-- [ ] Consider additional language plugins or a graph viewer only after the initial Python and TypeScript workflow is useful and measured.
+- [x] Document installation, indexing, MCP configuration, note freshness, known parser limits, and evaluation method. ([README.md](README.md))
+- [x] Add configuration for exclusions, storage location, context budget, and worker cap. (`agent_buddy/config.py`, `tests/test_config.py`)
+- [x] Test on both the selected Python and TypeScript repositories, then on this project once it has enough code to be meaningful. (Verified on Flask, `typescript-eslint`, and `Agent_Agent` itself; recorded in [PHASE_SIX.md](PHASE_SIX.md).)
+- [x] Publish results with limitations and reproducible task definitions; consider a paper only if the evaluation supports a clear contribution. (Published in [README.md](README.md), [PHASE_ZERO.md](PHASE_ZERO.md), and [PHASE_FOUR.md](PHASE_FOUR.md).)
+- [x] Consider additional language plugins or a graph viewer only after the initial Python and TypeScript workflow is useful and measured. (Explicitly deferred in [PHASE_SIX.md](PHASE_SIX.md) based on Phase 4 findings.)
 
 ## Proposed Data Model
 
