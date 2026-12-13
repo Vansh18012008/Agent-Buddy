@@ -7,6 +7,8 @@
 
 Agent Buddy binds sections of `CLAUDE.md`, `AGENTS.md`, and `docs/**/*.md` to Tree-sitter code symbols (`sym:...`) or files (`file:...`) via invisible HTML comments, commits a lightweight `.agent-buddy-lock.json` lockfile to Git, and flags **stale docs**, **moved/deleted symbols**, and **direct callers (`check` warnings)** when implementation drifts—without committing a SQLite database or calling an LLM.
 
+![Agent Buddy terminal demo](docs/demo.gif)
+
 ---
 
 ## 30-Second Quickstart
