@@ -1,19 +1,99 @@
 {
+  "summary": {
+    "repos_scanned": 56,
+    "repos_with_anchors_and_history": 35,
+    "repos_with_silent_drift": 24,
+    "repos_with_silent_drift_pct": 68.6,
+    "total_anchors_matched": 1218,
+    "total_code_only_commits": 668,
+    "total_silent_drift_commits": 90,
+    "overall_commit_drift_pct": 13.5,
+    "final_head_findings": {
+      "stale": 246,
+      "check": 99,
+      "deleted_target": 0
+    },
+    "by_language": {
+      "Python": {
+        "repos": 10,
+        "repos_with_drift": 10,
+        "anchors": 695,
+        "code_commits": 207,
+        "drift_commits": 50
+      },
+      "Rust": {
+        "repos": 8,
+        "repos_with_drift": 6,
+        "anchors": 216,
+        "code_commits": 129,
+        "drift_commits": 23
+      },
+      "C": {
+        "repos": 2,
+        "repos_with_drift": 2,
+        "anchors": 24,
+        "code_commits": 27,
+        "drift_commits": 6
+      },
+      "Go": {
+        "repos": 6,
+        "repos_with_drift": 3,
+        "anchors": 121,
+        "code_commits": 137,
+        "drift_commits": 6
+      },
+      "Java": {
+        "repos": 3,
+        "repos_with_drift": 1,
+        "anchors": 14,
+        "code_commits": 43,
+        "drift_commits": 2
+      },
+      "JavaScript": {
+        "repos": 1,
+        "repos_with_drift": 0,
+        "anchors": 24,
+        "code_commits": 30,
+        "drift_commits": 0
+      },
+      "TypeScript": {
+        "repos": 3,
+        "repos_with_drift": 1,
+        "anchors": 25,
+        "code_commits": 35,
+        "drift_commits": 2
+      },
+      "C++": {
+        "repos": 2,
+        "repos_with_drift": 1,
+        "anchors": 99,
+        "code_commits": 60,
+        "drift_commits": 1
+      }
+    }
+  },
   "repos": [
     {
-      "repo": "gravity",
+      "repo": "akii09__pdfx",
+      "error": "Command '['git', 'rev-list', '--reverse', 'HEAD']' returned non-zero exit status 128."
+    },
+    {
+      "repo": "Arize-ai__arize-skills",
+      "full_name": "Arize-ai/arize-skills",
+      "language": "Python",
+      "stars": 78,
       "docs": [
-        "CLAUDE.md"
+        "AGENTS.md"
       ],
-      "baseline_commit": "a8ea371eec",
-      "anchors_matched": 3,
-      "commits_evaluated": 7,
+      "baseline_commit": "fd106bdaf0",
+      "anchors_matched": 2,
+      "commits_evaluated": 30,
       "doc_update_commits": 0,
-      "code_only_commits": 7,
+      "code_only_commits": 30,
       "silent_drift_commits": 1,
-      "silent_drift_rate_pct": 14.3,
+      "silent_drift_rate_pct": 3.3,
       "final_counts": {
-        "fresh": 2,
+        "fresh": 1,
         "stale": 1,
         "check": 0,
         "deleted_target": 0,
@@ -22,16 +102,601 @@
       },
       "sample_drift_events": [
         {
-          "commit": "40a26f2c81",
-          "subject": "fix: guard the Windows code paths with _WIN32, not WIN32",
+          "commit": "b72129140f",
+          "subject": "feat: add Antigravity plugin support (#163)",
           "new_findings": [
-            "CLAUDE.md::implicit::file:src/cli/gravity.c:stale"
+            "AGENTS.md::implicit::file:scripts/validate_manifests.py:stale"
           ]
         }
       ]
     },
     {
-      "repo": "uchroma",
+      "repo": "Availity__eslint-config-availity",
+      "full_name": "Availity/eslint-config-availity",
+      "language": "JavaScript",
+      "stars": 6,
+      "docs": [
+        "AGENTS.md"
+      ],
+      "baseline_commit": "3e9771745a",
+      "anchors_matched": 0,
+      "commits_evaluated": 3,
+      "note": "0 unambiguous symbol/file anchors matched in doc"
+    },
+    {
+      "repo": "BayramAnnakov__claude-reflect",
+      "full_name": "BayramAnnakov/claude-reflect",
+      "language": "Python",
+      "stars": 2025,
+      "docs": [
+        "CLAUDE.md"
+      ],
+      "baseline_commit": "25d5338160",
+      "anchors_matched": 9,
+      "commits_evaluated": 30,
+      "doc_update_commits": 0,
+      "code_only_commits": 30,
+      "silent_drift_commits": 8,
+      "silent_drift_rate_pct": 26.7,
+      "final_counts": {
+        "fresh": 2,
+        "stale": 6,
+        "check": 1,
+        "deleted_target": 0,
+        "unresolved_anchor": 0,
+        "unlocked": 0
+      },
+      "sample_drift_events": [
+        {
+          "commit": "e20d648634",
+          "subject": "feat: Add --model flag for semantic analysis cost optimization (#16)",
+          "new_findings": [
+            "CLAUDE.md::implicit::file:scripts/compare_detection.py:check",
+            "CLAUDE.md::implicit::file:scripts/lib/semantic_detector.py:stale"
+          ]
+        },
+        {
+          "commit": "89d53b06e2",
+          "subject": "fix: scope learnings queue per-project to prevent cross-contamination",
+          "new_findings": [
+            "CLAUDE.md::implicit::file:scripts/capture_learning.py:check",
+            "CLAUDE.md::implicit::file:scripts/check_learnings.py:stale",
+            "CLAUDE.md::implicit::file:scripts/lib/reflect_utils.py:stale",
+            "CLAUDE.md::implicit::file:scripts/post_commit_reminder.py:check",
+            "CLAUDE.md::implicit::file:scripts/session_start_reminder.py:check"
+          ]
+        },
+        {
+          "commit": "2be747b8f4",
+          "subject": "Merge pull request #21 from marcodelpin/fix/per-project-queue",
+          "new_findings": [
+            "CLAUDE.md::implicit::file:scripts/check_learnings.py:stale",
+            "CLAUDE.md::implicit::file:scripts/post_commit_reminder.py:check",
+            "CLAUDE.md::implicit::file:scripts/session_start_reminder.py:check"
+          ]
+        },
+        {
+          "commit": "7139502bf7",
+          "subject": "fix: use ASCII in capture confirmation so Windows consoles don't raise",
+          "new_findings": [
+            "CLAUDE.md::implicit::file:scripts/capture_learning.py:stale"
+          ]
+        },
+        {
+          "commit": "8eb4d0ca30",
+          "subject": "fix: encode project folders the way Claude Code does (#41, #38)",
+          "new_findings": [
+            "CLAUDE.md::implicit::file:scripts/check_learnings.py:stale",
+            "CLAUDE.md::implicit::file:scripts/post_commit_reminder.py:stale",
+            "CLAUDE.md::implicit::file:scripts/session_start_reminder.py:stale"
+          ]
+        }
+      ]
+    },
+    {
+      "repo": "bulletxyz__hft-for-dummies",
+      "full_name": "bulletxyz/hft-for-dummies",
+      "language": "Rust",
+      "stars": 73,
+      "docs": [
+        "AGENTS.md",
+        "CLAUDE.md"
+      ],
+      "baseline_commit": "5b57cecd13",
+      "anchors_matched": 26,
+      "commits_evaluated": 4,
+      "doc_update_commits": 0,
+      "code_only_commits": 4,
+      "silent_drift_commits": 3,
+      "silent_drift_rate_pct": 75.0,
+      "final_counts": {
+        "fresh": 11,
+        "stale": 15,
+        "check": 0,
+        "deleted_target": 0,
+        "unresolved_anchor": 0,
+        "unlocked": 3
+      },
+      "sample_drift_events": [
+        {
+          "commit": "5dffb22e2a",
+          "subject": "feat(infra): colocate in Tokyo with Terraform (part 4) (#3)",
+          "new_findings": [
+            "AGENTS.md::implicit::file:src/bullet.rs:stale",
+            "docs/parts/02-hello-world.md::implicit::file:src/bullet.rs:stale"
+          ]
+        },
+        {
+          "commit": "11ba8eb73e",
+          "subject": "feat(feeds): notice dead sockets in 3s; split Bullet market and order sockets (p",
+          "new_findings": [
+            "AGENTS.md::implicit::file:src/binance.rs:stale",
+            "AGENTS.md::implicit::file:src/bot.rs:check",
+            "AGENTS.md::implicit::file:src/market_maker.rs:stale",
+            "AGENTS.md::implicit::sym:src/market_maker.rs:MarketMaker.requote:stale",
+            "AGENTS.md::implicit::sym:src/market_maker.rs:MarketMaker:stale",
+            "docs/parts/02-hello-world.md::implicit::file:src/binance.rs:stale"
+          ]
+        },
+        {
+          "commit": "11954bae68",
+          "subject": "feat(executor): never block on the exchange; amend instead of cancel+place (part",
+          "new_findings": [
+            "AGENTS.md::implicit::file:src/bot.rs:stale",
+            "AGENTS.md::implicit::file:src/events.rs:stale",
+            "AGENTS.md::implicit::file:src/executor.rs:stale",
+            "AGENTS.md::implicit::sym:src/events.rs:Intent:stale",
+            "AGENTS.md::implicit::sym:src/executor.rs:Executor:stale",
+            "docs/parts/02-hello-world.md::implicit::file:src/executor.rs:stale",
+            "docs/parts/03-telemetry.md::implicit::file:src/events.rs:stale",
+            "docs/parts/03-telemetry.md::implicit::file:src/telemetry.rs:stale"
+          ]
+        }
+      ]
+    },
+    {
+      "repo": "cgreen-devs__cgreen",
+      "full_name": "cgreen-devs/cgreen",
+      "language": "C",
+      "stars": 181,
+      "docs": [
+        "CLAUDE.md"
+      ],
+      "baseline_commit": "88bc528446",
+      "anchors_matched": 21,
+      "commits_evaluated": 20,
+      "doc_update_commits": 0,
+      "code_only_commits": 20,
+      "silent_drift_commits": 5,
+      "silent_drift_rate_pct": 25.0,
+      "final_counts": {
+        "fresh": 14,
+        "stale": 5,
+        "check": 2,
+        "deleted_target": 0,
+        "unresolved_anchor": 0,
+        "unlocked": 0
+      },
+      "sample_drift_events": [
+        {
+          "commit": "2784d1cdfd",
+          "subject": "[fix]: Print full-width hex constraint values without truncation",
+          "new_findings": [
+            "CLAUDE.md::implicit::file:src/constraint.c:stale"
+          ]
+        },
+        {
+          "commit": "a6da42dd46",
+          "subject": "[fix]: Print full-width values in legacy assert_equal messages",
+          "new_findings": [
+            "CLAUDE.md::implicit::file:src/assertions.c:stale"
+          ]
+        },
+        {
+          "commit": "fecb9fb6e6",
+          "subject": "[fix]: Reject one-past-the-end index in cgreen_vector get/remove",
+          "new_findings": [
+            "CLAUDE.md::implicit::file:src/mocks.c:check",
+            "CLAUDE.md::implicit::file:src/suite.c:check"
+          ]
+        },
+        {
+          "commit": "da2f9492b1",
+          "subject": "[build]: Bump version to 1.6.5",
+          "new_findings": [
+            "CLAUDE.md::implicit::file:include/cgreen/cgreen.h:stale"
+          ]
+        },
+        {
+          "commit": "42956ff8f0",
+          "subject": "[feat]: Show suspended (and failed) tests in quiet mode",
+          "new_findings": [
+            "CLAUDE.md::implicit::file:src/text_reporter.c:stale",
+            "CLAUDE.md::implicit::file:tools/cgreen-runner.c:stale"
+          ]
+        }
+      ]
+    },
+    {
+      "repo": "ckotzbauer__vulnerability-operator",
+      "full_name": "ckotzbauer/vulnerability-operator",
+      "language": "Go",
+      "stars": 90,
+      "docs": [
+        "CLAUDE.md"
+      ],
+      "baseline_commit": "cd584d4f94",
+      "anchors_matched": 10,
+      "commits_evaluated": 30,
+      "doc_update_commits": 0,
+      "code_only_commits": 30,
+      "silent_drift_commits": 0,
+      "silent_drift_rate_pct": 0.0,
+      "final_counts": {
+        "fresh": 10,
+        "stale": 0,
+        "check": 0,
+        "deleted_target": 0,
+        "unresolved_anchor": 0,
+        "unlocked": 0
+      },
+      "sample_drift_events": []
+    },
+    {
+      "repo": "dashaun__spring-ai-agents-md",
+      "full_name": "dashaun/spring-ai-agents-md",
+      "language": "Java",
+      "stars": 21,
+      "docs": [
+        "AGENTS.md"
+      ],
+      "baseline_commit": "c632c8650e",
+      "anchors_matched": 1,
+      "commits_evaluated": 8,
+      "doc_update_commits": 0,
+      "code_only_commits": 8,
+      "silent_drift_commits": 0,
+      "silent_drift_rate_pct": 0.0,
+      "final_counts": {
+        "fresh": 1,
+        "stale": 0,
+        "check": 0,
+        "deleted_target": 0,
+        "unresolved_anchor": 0,
+        "unlocked": 0
+      },
+      "sample_drift_events": []
+    },
+    {
+      "repo": "digitalpetri__opc-ua-demo-server",
+      "full_name": "digitalpetri/opc-ua-demo-server",
+      "language": "Java",
+      "stars": 118,
+      "docs": [
+        "AGENTS.md",
+        "CLAUDE.md"
+      ],
+      "baseline_commit": "ab9dcf745b",
+      "anchors_matched": 2,
+      "commits_evaluated": 30,
+      "doc_update_commits": 0,
+      "code_only_commits": 30,
+      "silent_drift_commits": 2,
+      "silent_drift_rate_pct": 6.7,
+      "final_counts": {
+        "fresh": 0,
+        "stale": 2,
+        "check": 0,
+        "deleted_target": 0,
+        "unresolved_anchor": 0,
+        "unlocked": 10
+      },
+      "sample_drift_events": [
+        {
+          "commit": "bb6e3d709f",
+          "subject": "Read build metadata from a classpath resource",
+          "new_findings": [
+            "AGENTS.md::implicit::file:src/main/java/com/digitalpetri/opcua/server/OpcUaDemoServer.java:stale"
+          ]
+        },
+        {
+          "commit": "12c68fea4e",
+          "subject": "Align Server object with supported features",
+          "new_findings": [
+            "AGENTS.md::implicit::file:src/main/java/com/digitalpetri/opcua/server/namespace/demo/DemoNamespace.java:stale"
+          ]
+        }
+      ]
+    },
+    {
+      "repo": "dwebagents__AgentPipe",
+      "full_name": "dwebagents/AgentPipe",
+      "language": "Python",
+      "stars": 205,
+      "docs": [
+        "AGENTS.md",
+        "CLAUDE.md"
+      ],
+      "baseline_commit": "c484a62155",
+      "anchors_matched": 0,
+      "commits_evaluated": 30,
+      "note": "0 unambiguous symbol/file anchors matched in doc"
+    },
+    {
+      "repo": "dyatko__arkit",
+      "full_name": "dyatko/arkit",
+      "language": "JavaScript",
+      "stars": 973,
+      "docs": [
+        "AGENTS.md",
+        "CLAUDE.md"
+      ],
+      "baseline_commit": "f1c6105e01",
+      "anchors_matched": 24,
+      "commits_evaluated": 30,
+      "doc_update_commits": 0,
+      "code_only_commits": 30,
+      "silent_drift_commits": 0,
+      "silent_drift_rate_pct": 0.0,
+      "final_counts": {
+        "fresh": 24,
+        "stale": 0,
+        "check": 0,
+        "deleted_target": 0,
+        "unresolved_anchor": 0,
+        "unlocked": 0
+      },
+      "sample_drift_events": []
+    },
+    {
+      "repo": "Gerstep__HumanCompiler",
+      "full_name": "Gerstep/HumanCompiler",
+      "language": "TypeScript",
+      "stars": 156,
+      "docs": [
+        "CLAUDE.md"
+      ],
+      "baseline_commit": "c476f360f0",
+      "anchors_matched": 2,
+      "commits_evaluated": 1,
+      "doc_update_commits": 0,
+      "code_only_commits": 1,
+      "silent_drift_commits": 0,
+      "silent_drift_rate_pct": 0.0,
+      "final_counts": {
+        "fresh": 2,
+        "stale": 0,
+        "check": 0,
+        "deleted_target": 0,
+        "unresolved_anchor": 0,
+        "unlocked": 0
+      },
+      "sample_drift_events": []
+    },
+    {
+      "repo": "gogpu__gg",
+      "full_name": "gogpu/gg",
+      "language": "Go",
+      "stars": 173,
+      "docs": [
+        "AGENTS.md"
+      ],
+      "baseline_commit": "c90a8f0656",
+      "anchors_matched": 43,
+      "commits_evaluated": 30,
+      "doc_update_commits": 0,
+      "code_only_commits": 30,
+      "silent_drift_commits": 4,
+      "silent_drift_rate_pct": 13.3,
+      "final_counts": {
+        "fresh": 37,
+        "stale": 2,
+        "check": 4,
+        "deleted_target": 0,
+        "unresolved_anchor": 0,
+        "unlocked": 0
+      },
+      "sample_drift_events": [
+        {
+          "commit": "8021af7d7d",
+          "subject": "fix(gpu): premultiply stencil colors only once",
+          "new_findings": [
+            "docs/ARCHITECTURE.md::implicit::sym:internal/gpu/render_session.go:GPURenderSession:check"
+          ]
+        },
+        {
+          "commit": "10e12200cd",
+          "subject": "feat(gpu): SetAcceleratorMaxSampleCount caps MSAA, 1 turns it off (#547)",
+          "new_findings": [
+            "docs/ARCHITECTURE.md::implicit::file:internal/gpu/sdf_gpu.go:stale"
+          ]
+        },
+        {
+          "commit": "ae79bc3071",
+          "subject": "refactor(gpu): drop the legacy wgpu/core layer for wgpu v0.35.0 (ADR-070)",
+          "new_findings": [
+            "docs/ARCHITECTURE.md::implicit::file:internal/gpu/sparse_strips.go:check",
+            "docs/ARCHITECTURE.md::implicit::sym:internal/gpu/gpu_render_context.go:GPURenderContext.flushCPUToView:check",
+            "docs/ARCHITECTURE.md::implicit::sym:internal/gpu/gpu_render_context.go:GPURenderContext.uploadPixmapToView:check"
+          ]
+        },
+        {
+          "commit": "e26d381d65",
+          "subject": "fix(raster): bound native curve subdivision",
+          "new_findings": [
+            "docs/ARCHITECTURE.md::implicit::file:internal/raster/edge_builder.go:stale"
+          ]
+        }
+      ]
+    },
+    {
+      "repo": "HDFGroup__hdf5-json",
+      "full_name": "HDFGroup/hdf5-json",
+      "language": "Python",
+      "stars": 81,
+      "docs": [
+        "CLAUDE.md"
+      ],
+      "baseline_commit": "454034047f",
+      "anchors_matched": 186,
+      "commits_evaluated": 30,
+      "doc_update_commits": 0,
+      "code_only_commits": 30,
+      "silent_drift_commits": 14,
+      "silent_drift_rate_pct": 46.7,
+      "final_counts": {
+        "fresh": 118,
+        "stale": 45,
+        "check": 23,
+        "deleted_target": 0,
+        "unresolved_anchor": 0,
+        "unlocked": 0
+      },
+      "sample_drift_events": [
+        {
+          "commit": "8170790659",
+          "subject": "fix vlen initializer",
+          "new_findings": [
+            "CLAUDE.md::implicit::file:src/h5json/hdf5db.py:stale",
+            "CLAUDE.md::implicit::sym:src/h5json/hdf5db.py:Hdf5db.getDatasetValues:stale",
+            "CLAUDE.md::implicit::sym:src/h5json/hdf5db.py:Hdf5db:stale",
+            "docs/api/h5pystore/h5py_plugin.md::implicit::sym:src/h5json/hdf5db.py:Hdf5db:stale",
+            "docs/api/hdf5db.md::implicit::sym:src/h5json/hdf5db.py:Hdf5db:stale",
+            "docs/api/jsonstore/h5json_plugin.md::implicit::sym:src/h5json/hdf5db.py:Hdf5db:stale",
+            "docs/api/query_util.md::implicit::sym:src/h5json/hdf5db.py:Hdf5db.getDatasetValues:stale",
+            "docs/api/storage_plugin.md::implicit::sym:src/h5json/hdf5db.py:Hdf5db:stale"
+          ]
+        },
+        {
+          "commit": "777eb7178f",
+          "subject": "add missing set for filter level",
+          "new_findings": [
+            "CLAUDE.md::implicit::file:src/h5json/filters.py:stale",
+            "CLAUDE.md::implicit::sym:src/h5json/h5pystore/h5py_plugin.py:H5pyPlugin:check",
+            "docs/api/filters.md::implicit::sym:src/h5json/filters.py:getFilterItem:stale",
+            "docs/api/filters.md::implicit::sym:src/h5json/filters.py:validateFilter:check"
+          ]
+        },
+        {
+          "commit": "c3f53ef6b7",
+          "subject": "enable numpy StringDType to be converted to json var leng string",
+          "new_findings": [
+            "CLAUDE.md::implicit::file:src/h5json/hdf5dtype.py:stale",
+            "CLAUDE.md::implicit::sym:src/h5json/hdf5dtype.py:getTypeItem:stale",
+            "docs/api/h5py_util.md::implicit::file:src/h5json/hdf5dtype.py:stale",
+            "docs/api/h5pystore/h5py_plugin.md::implicit::sym:src/h5json/hdf5dtype.py:getTypeItem:stale",
+            "docs/api/hdf5db.md::implicit::sym:src/h5json/hdf5db.py:Hdf5db.createCommittedType:check",
+            "docs/api/hdf5db.md::implicit::sym:src/h5json/hdf5db.py:Hdf5db.createDataset:check"
+          ]
+        },
+        {
+          "commit": "1fa7a144c3",
+          "subject": "fix for trackTimes and surrogate encoding",
+          "new_findings": [
+            "CLAUDE.md::implicit::file:src/h5json/array_util.py:stale",
+            "CLAUDE.md::implicit::file:src/h5json/storage_plugin.py:stale",
+            "CLAUDE.md::implicit::sym:src/h5json/h5pystore/h5py_plugin.py:H5pyPlugin:stale",
+            "CLAUDE.md::implicit::sym:src/h5json/jsonstore/h5json_plugin.py:H5JsonPlugin:stale",
+            "CLAUDE.md::implicit::sym:src/h5json/storage_plugin.py:NullPlugin:stale",
+            "docs/api/array_util.md::implicit::sym:src/h5json/array_util.py:arrayToBytes:check",
+            "docs/api/array_util.md::implicit::sym:src/h5json/array_util.py:bytesToArray:check",
+            "docs/api/array_util.md::implicit::sym:src/h5json/array_util.py:copyElement:stale",
+            "docs/api/array_util.md::implicit::sym:src/h5json/array_util.py:encodeData:stale",
+            "docs/api/array_util.md::implicit::sym:src/h5json/array_util.py:getByteArraySize:check"
+          ]
+        },
+        {
+          "commit": "288d8775b4",
+          "subject": "fix for dtype array double unwrapping bug",
+          "new_findings": [
+            "docs/api/hdf5db.md::implicit::sym:src/h5json/hdf5db.py:Hdf5db.createCommittedType:stale",
+            "docs/api/hdf5db.md::implicit::sym:src/h5json/hdf5db.py:Hdf5db.createDataset:stale",
+            "docs/api/hdf5db.md::implicit::sym:src/h5json/hdf5db.py:Hdf5db.createGroup:stale"
+          ]
+        }
+      ]
+    },
+    {
+      "repo": "hectcastro__gh-metrics",
+      "full_name": "hectcastro/gh-metrics",
+      "language": "Go",
+      "stars": 64,
+      "docs": [
+        "CLAUDE.md"
+      ],
+      "baseline_commit": "5adfe764d7",
+      "anchors_matched": 4,
+      "commits_evaluated": 30,
+      "doc_update_commits": 0,
+      "code_only_commits": 30,
+      "silent_drift_commits": 0,
+      "silent_drift_rate_pct": 0.0,
+      "final_counts": {
+        "fresh": 4,
+        "stale": 0,
+        "check": 0,
+        "deleted_target": 0,
+        "unresolved_anchor": 0,
+        "unlocked": 0
+      },
+      "sample_drift_events": []
+    },
+    {
+      "repo": "hoangsonww__JWT-Module",
+      "full_name": "hoangsonww/JWT-Module",
+      "language": "TypeScript",
+      "stars": 12,
+      "docs": [
+        "CLAUDE.md"
+      ],
+      "baseline_commit": "04f6b87f61",
+      "anchors_matched": 20,
+      "commits_evaluated": 30,
+      "doc_update_commits": 0,
+      "code_only_commits": 30,
+      "silent_drift_commits": 2,
+      "silent_drift_rate_pct": 6.7,
+      "final_counts": {
+        "fresh": 2,
+        "stale": 9,
+        "check": 0,
+        "deleted_target": 0,
+        "unresolved_anchor": 0,
+        "unlocked": 0
+      },
+      "sample_drift_events": [
+        {
+          "commit": "3581f48b51",
+          "subject": "feat(docs): enhance docs",
+          "new_findings": [
+            "CLAUDE.md::implicit::file:src/api/app.ts:stale",
+            "CLAUDE.md::implicit::file:src/api/auth-router.ts:stale",
+            "CLAUDE.md::implicit::file:src/api/middleware.ts:stale",
+            "CLAUDE.md::implicit::file:src/api/rate-limiter.ts:stale",
+            "CLAUDE.md::implicit::file:src/server.ts:check",
+            "CLAUDE.md::implicit::sym:src/api/middleware.ts:authenticateToken:stale"
+          ]
+        },
+        {
+          "commit": "f74cfa64a4",
+          "subject": "feat(code): enhance TS and testing",
+          "new_findings": [
+            "CLAUDE.md::implicit::file:src/api/validation.ts:stale",
+            "CLAUDE.md::implicit::file:src/auth/auth-service.ts:stale",
+            "CLAUDE.md::implicit::file:src/auth/errors.ts:stale",
+            "CLAUDE.md::implicit::file:src/auth/types.ts:stale",
+            "CLAUDE.md::implicit::file:src/server.ts:stale",
+            "CLAUDE.md::implicit::sym:src/api/app.ts:AuthService:stale",
+            "CLAUDE.md::implicit::sym:src/auth/errors.ts:AuthErrorCode:stale"
+          ]
+        }
+      ]
+    },
+    {
+      "repo": "hyperb1iss__uchroma",
+      "full_name": "hyperb1iss/uchroma",
+      "language": "Python",
+      "stars": 52,
       "docs": [
         "AGENTS.md",
         "CLAUDE.md"
@@ -67,17 +732,996 @@
       ]
     },
     {
+      "repo": "infertux__zeyple",
+      "full_name": "infertux/zeyple",
+      "language": "Python",
+      "stars": 156,
+      "docs": [
+        "AGENTS.md",
+        "CLAUDE.md"
+      ],
+      "baseline_commit": "5478dd4281",
+      "anchors_matched": 0,
+      "commits_evaluated": 5,
+      "note": "0 unambiguous symbol/file anchors matched in doc"
+    },
+    {
+      "repo": "intertwine__dspy-agent-skills",
+      "error": "Command '['git', 'rev-list', '--reverse', 'HEAD']' returned non-zero exit status 128."
+    },
+    {
+      "repo": "itsthecsguy__ratchet",
+      "error": "Command '['git', 'rev-list', '--reverse', 'HEAD']' returned non-zero exit status 128."
+    },
+    {
+      "repo": "janderswag__docuchat.app",
+      "full_name": "janderswag/docuchat.app",
+      "language": "Python",
+      "stars": 38,
+      "docs": [
+        "CLAUDE.md"
+      ],
+      "baseline_commit": "1caf8421a8",
+      "anchors_matched": 157,
+      "commits_evaluated": 30,
+      "doc_update_commits": 0,
+      "code_only_commits": 30,
+      "silent_drift_commits": 10,
+      "silent_drift_rate_pct": 33.3,
+      "final_counts": {
+        "fresh": 103,
+        "stale": 37,
+        "check": 21,
+        "deleted_target": 0,
+        "unresolved_anchor": 0,
+        "unlocked": 81
+      },
+      "sample_drift_events": [
+        {
+          "commit": "521c7518c5",
+          "subject": "fix(updater): launcher-owned relaunch \u2014 window actually restarts after update",
+          "new_findings": [
+            "docs/2026-07-10-connector-registrations.md::implicit::file:pipeline/static/app.js:stale",
+            "docs/council/2026-07-07-reports/security-proof-bar.md::implicit::file:desktop/launcher.py:stale",
+            "docs/council/2026-07-10-council-make-it-real.md::implicit::file:pipeline/static/app.js:stale",
+            "docs/council/2026-07-10-reports/connectors-audit.md::implicit::file:pipeline/static/app.js:stale",
+            "docs/council/2026-07-10-reports/gaps-audit.md::implicit::file:pipeline/static/app.js:stale",
+            "docs/superpowers/plans/2026-06-20-sam-style-ui.md::implicit::file:pipeline/static/app.js:stale",
+            "docs/superpowers/plans/2026-06-20-sam-style-ui.md::implicit::file:pipeline/tests/test_app_shell.py:stale",
+            "docs/superpowers/plans/2026-07-10-matter-digest.md::implicit::file:pipeline/static/app.js:stale",
+            "docs/superpowers/specs/2026-07-10-matter-digest-design.md::implicit::file:pipeline/static/app.js:stale"
+          ]
+        },
+        {
+          "commit": "ed6f942d7b",
+          "subject": "release: bump version to 0.4.2 (real restart after update, slash-command palette",
+          "new_findings": [
+            "docs/council/2026-07-10-council-make-it-real.md::implicit::file:pipeline/appversion.py:stale"
+          ]
+        },
+        {
+          "commit": "4f85738878",
+          "subject": "fix(ui): apostrophe-guard the three remaining highlight hrefs",
+          "new_findings": [
+            "docs/superpowers/plans/2026-07-10-matter-digest.md::implicit::sym:pipeline/static/app.js:renderMatterOverview:check"
+          ]
+        },
+        {
+          "commit": "7266b27d95",
+          "subject": "feat(review): background job runner + streamed, persisted, exportable clause rev",
+          "new_findings": [
+            "docs/council/2026-07-07-reports/security-proof-bar.md::implicit::file:pipeline/api.py:stale",
+            "docs/council/2026-07-10-reports/gaps-audit.md::implicit::file:pipeline/api.py:stale",
+            "docs/superpowers/plans/2026-06-20-sam-style-ui.md::implicit::file:pipeline/api.py:stale",
+            "docs/superpowers/plans/2026-06-20-sam-style-ui.md::implicit::file:pipeline/catalog.py:stale",
+            "docs/superpowers/plans/2026-07-10-matter-digest.md::implicit::file:pipeline/api.py:stale",
+            "docs/superpowers/plans/2026-07-10-matter-digest.md::implicit::file:pipeline/catalog.py:stale",
+            "docs/superpowers/specs/2026-07-10-matter-digest-design.md::implicit::file:pipeline/catalog.py:stale"
+          ]
+        },
+        {
+          "commit": "0243293cbc",
+          "subject": "feat(connectors): email that tells the truth (F1-F4) + provenance surfaces",
+          "new_findings": [
+            "docs/council/2026-07-10-reports/connectors-audit.md::implicit::file:pipeline/connectors/gmail.py:stale",
+            "docs/council/2026-07-10-reports/connectors-audit.md::implicit::file:pipeline/connsync.py:stale",
+            "docs/council/2026-07-10-reports/connectors-audit.md::implicit::file:pipeline/routes_connections.py:check",
+            "docs/council/2026-07-10-reports/connectors-audit.md::implicit::sym:pipeline/connsync.py:_store_item:stale",
+            "docs/council/2026-07-10-reports/connectors-audit.md::implicit::sym:pipeline/static/app.js:connectDrawerHtml:stale",
+            "docs/council/2026-07-10-reports/connectors-audit.md::implicit::sym:pipeline/static/app.js:connectorRowHtml:check",
+            "docs/council/2026-07-10-reports/connectors-audit.md::implicit::sym:pipeline/static/app.js:renderConnectorsPane:check",
+            "docs/superpowers/plans/2026-07-10-matter-digest.md::implicit::sym:pipeline/static/app.js:showMatterDetail:check"
+          ]
+        }
+      ]
+    },
+    {
+      "repo": "J-D-3__density-clustering",
+      "full_name": "J-D-3/density-clustering",
+      "language": "C++",
+      "stars": 22,
+      "docs": [
+        "CLAUDE.md"
+      ],
+      "baseline_commit": "6242b6ab9d",
+      "anchors_matched": 82,
+      "commits_evaluated": 30,
+      "doc_update_commits": 0,
+      "code_only_commits": 30,
+      "silent_drift_commits": 0,
+      "silent_drift_rate_pct": 0.0,
+      "final_counts": {
+        "fresh": 82,
+        "stale": 0,
+        "check": 0,
+        "deleted_target": 0,
+        "unresolved_anchor": 0,
+        "unlocked": 22
+      },
+      "sample_drift_events": []
+    },
+    {
+      "repo": "joewalnes__websocketd",
+      "full_name": "joewalnes/websocketd",
+      "language": "Go",
+      "stars": 17464,
+      "docs": [
+        "CLAUDE.md"
+      ],
+      "baseline_commit": "0fc0981aea",
+      "anchors_matched": 0,
+      "commits_evaluated": 3,
+      "note": "0 unambiguous symbol/file anchors matched in doc"
+    },
+    {
+      "repo": "jvkersch__tmtools",
+      "full_name": "jvkersch/tmtools",
+      "language": "Python",
+      "stars": 70,
+      "docs": [
+        "CLAUDE.md"
+      ],
+      "baseline_commit": "95e21d8fa5",
+      "anchors_matched": 7,
+      "commits_evaluated": 5,
+      "doc_update_commits": 1,
+      "code_only_commits": 4,
+      "silent_drift_commits": 1,
+      "silent_drift_rate_pct": 25.0,
+      "final_counts": {
+        "fresh": 7,
+        "stale": 0,
+        "check": 0,
+        "deleted_target": 0,
+        "unresolved_anchor": 0,
+        "unlocked": 0
+      },
+      "sample_drift_events": [
+        {
+          "commit": "d1b8bb791c",
+          "subject": "REL: Bump version to 0.3.0",
+          "new_findings": [
+            "CLAUDE.md::implicit::file:tmtools/__init__.py:stale"
+          ]
+        }
+      ]
+    },
+    {
+      "repo": "KaiserGranatapfel__GameCubeRecompiled",
+      "full_name": "KaiserGranatapfel/GameCubeRecompiled",
+      "language": "Rust",
+      "stars": 66,
+      "docs": [
+        "CLAUDE.md"
+      ],
+      "baseline_commit": "5818f952c1",
+      "anchors_matched": 46,
+      "commits_evaluated": 13,
+      "doc_update_commits": 0,
+      "code_only_commits": 13,
+      "silent_drift_commits": 1,
+      "silent_drift_rate_pct": 7.7,
+      "final_counts": {
+        "fresh": 29,
+        "stale": 13,
+        "check": 4,
+        "deleted_target": 0,
+        "unresolved_anchor": 0,
+        "unlocked": 0
+      },
+      "sample_drift_events": [
+        {
+          "commit": "b2190e8cb1",
+          "subject": "feat: implement full runtime, GX graphics engine, audio/video systems, and Lua-d",
+          "new_findings": [
+            "CLAUDE.md::implicit::file:gcrecomp-core/src/recompiler/decoder.rs:stale",
+            "CLAUDE.md::implicit::file:gcrecomp-core/src/recompiler/parser.rs:stale",
+            "docs/API.md::implicit::sym:gcrecomp-core/src/recompiler/analysis/control_flow.rs:ControlFlowAnalyzer:check",
+            "docs/API.md::implicit::sym:gcrecomp-core/src/recompiler/analysis/data_flow.rs:DataFlowAnalyzer:check",
+            "docs/API.md::implicit::sym:gcrecomp-core/src/recompiler/analysis/mod.rs:TypeInfo:stale",
+            "docs/API.md::implicit::sym:gcrecomp-core/src/recompiler/codegen/mod.rs:CodeGenerator:stale",
+            "docs/API.md::implicit::sym:gcrecomp-core/src/recompiler/ghidra.rs:GhidraAnalysis:check",
+            "docs/API.md::implicit::sym:gcrecomp-core/src/recompiler/pipeline.rs:RecompilationPipeline:check",
+            "docs/API.md::implicit::sym:gcrecomp-runtime/src/runtime.rs:Runtime:stale",
+            "docs/ARCHITECTURE.md::implicit::file:gcrecomp-core/src/recompiler/analysis/control_flow.rs:stale"
+          ]
+        }
+      ]
+    },
+    {
+      "repo": "kousen__java_8_recipes",
+      "error": "Command '['git', 'rev-list', '--reverse', 'HEAD']' returned non-zero exit status 128."
+    },
+    {
+      "repo": "krazyjakee__AGENTS.db",
+      "full_name": "krazyjakee/AGENTS.db",
+      "language": "Rust",
+      "stars": 46,
+      "docs": [
+        "AGENTS.md",
+        "CLAUDE.md"
+      ],
+      "baseline_commit": "eeb6acf00f",
+      "anchors_matched": 8,
+      "commits_evaluated": 13,
+      "doc_update_commits": 0,
+      "code_only_commits": 13,
+      "silent_drift_commits": 0,
+      "silent_drift_rate_pct": 0.0,
+      "final_counts": {
+        "fresh": 8,
+        "stale": 0,
+        "check": 0,
+        "deleted_target": 0,
+        "unresolved_anchor": 0,
+        "unlocked": 0
+      },
+      "sample_drift_events": []
+    },
+    {
+      "repo": "LianjiaTech__bella-openapi",
+      "error": "Command '['git', 'rev-list', '--reverse', 'HEAD']' returned non-zero exit status 128."
+    },
+    {
+      "repo": "libgit2__pygit2",
+      "full_name": "libgit2/pygit2",
+      "language": "Python",
+      "stars": 1736,
+      "docs": [
+        "AGENTS.md"
+      ],
+      "baseline_commit": "5b85e9a0ca",
+      "anchors_matched": 78,
+      "commits_evaluated": 18,
+      "doc_update_commits": 0,
+      "code_only_commits": 18,
+      "silent_drift_commits": 10,
+      "silent_drift_rate_pct": 55.6,
+      "final_counts": {
+        "fresh": 64,
+        "stale": 10,
+        "check": 4,
+        "deleted_target": 0,
+        "unresolved_anchor": 0,
+        "unlocked": 0
+      },
+      "sample_drift_events": [
+        {
+          "commit": "4a4b749b70",
+          "subject": "Release 1.21.0",
+          "new_findings": [
+            "AGENTS.md::implicit::file:pygit2/_build.py:stale"
+          ]
+        },
+        {
+          "commit": "06f8788f7c",
+          "subject": "Keep NUL bytes in FilterList.apply_to_* output",
+          "new_findings": [
+            "AGENTS.md::implicit::file:pygit2/filter.py:stale"
+          ]
+        },
+        {
+          "commit": "095a3cff15",
+          "subject": "Keep NUL bytes in Repository.raw_message",
+          "new_findings": [
+            "AGENTS.md::implicit::file:pygit2/repository.py:stale"
+          ]
+        },
+        {
+          "commit": "01c1743ec5",
+          "subject": "Check the left operand of tree division",
+          "new_findings": [
+            "AGENTS.md::implicit::file:src/tree.c:stale"
+          ]
+        },
+        {
+          "commit": "187f4db4c3",
+          "subject": "Document iteration and lookup on SubmoduleCollection",
+          "new_findings": [
+            "AGENTS.md::implicit::file:pygit2/submodules.py:stale"
+          ]
+        }
+      ]
+    },
+    {
+      "repo": "marcobambini__gravity",
+      "full_name": "marcobambini/gravity",
+      "language": "C",
+      "stars": 4599,
+      "docs": [
+        "CLAUDE.md"
+      ],
+      "baseline_commit": "a8ea371eec",
+      "anchors_matched": 3,
+      "commits_evaluated": 7,
+      "doc_update_commits": 0,
+      "code_only_commits": 7,
+      "silent_drift_commits": 1,
+      "silent_drift_rate_pct": 14.3,
+      "final_counts": {
+        "fresh": 2,
+        "stale": 1,
+        "check": 0,
+        "deleted_target": 0,
+        "unresolved_anchor": 0,
+        "unlocked": 0
+      },
+      "sample_drift_events": [
+        {
+          "commit": "40a26f2c81",
+          "subject": "fix: guard the Windows code paths with _WIN32, not WIN32",
+          "new_findings": [
+            "CLAUDE.md::implicit::file:src/cli/gravity.c:stale"
+          ]
+        }
+      ]
+    },
+    {
+      "repo": "mblode__burger",
+      "full_name": "mblode/burger",
+      "language": "TypeScript",
+      "stars": 815,
+      "docs": [
+        "AGENTS.md"
+      ],
+      "baseline_commit": "01ea0f033d",
+      "anchors_matched": 3,
+      "commits_evaluated": 4,
+      "doc_update_commits": 0,
+      "code_only_commits": 4,
+      "silent_drift_commits": 0,
+      "silent_drift_rate_pct": 0.0,
+      "final_counts": {
+        "fresh": 3,
+        "stale": 0,
+        "check": 0,
+        "deleted_target": 0,
+        "unresolved_anchor": 0,
+        "unlocked": 0
+      },
+      "sample_drift_events": []
+    },
+    {
+      "repo": "mike-bronner__zed-laravel",
+      "full_name": "mike-bronner/zed-laravel",
+      "language": "Rust",
+      "stars": 113,
+      "docs": [
+        "CLAUDE.md"
+      ],
+      "baseline_commit": "d8becbeceb",
+      "anchors_matched": 48,
+      "commits_evaluated": 18,
+      "doc_update_commits": 0,
+      "code_only_commits": 18,
+      "silent_drift_commits": 6,
+      "silent_drift_rate_pct": 33.3,
+      "final_counts": {
+        "fresh": 34,
+        "stale": 10,
+        "check": 4,
+        "deleted_target": 0,
+        "unresolved_anchor": 0,
+        "unlocked": 0
+      },
+      "sample_drift_events": [
+        {
+          "commit": "a6342cb18a",
+          "subject": "fix: mask the whole credential when a password contains an unencoded `@` (#358)",
+          "new_findings": [
+            "CLAUDE.md::implicit::file:laravel-lsp/src/main.rs:check",
+            "docs/comparison.md::implicit::file:laravel-lsp/src/main.rs:check",
+            "docs/route-cache-unification.md::implicit::file:laravel-lsp/src/main.rs:check"
+          ]
+        },
+        {
+          "commit": "d8d73edfcc",
+          "subject": "Route the external-PHP disk loader through the path_within_root containment guar",
+          "new_findings": [
+            "CLAUDE.md::implicit::file:laravel-lsp/src/salsa_impl.rs:stale",
+            "docs/route-cache-unification.md::implicit::file:laravel-lsp/src/salsa_impl.rs:stale"
+          ]
+        },
+        {
+          "commit": "6539e4276f",
+          "subject": "External-PHP loader ownership is acquired but never released \u2014 a discarded buffe",
+          "new_findings": [
+            "CLAUDE.md::implicit::file:laravel-lsp/src/main.rs:stale",
+            "CLAUDE.md::implicit::sym:laravel-lsp/src/salsa_impl.rs:SalsaActor:stale",
+            "CLAUDE.md::implicit::sym:laravel-lsp/src/salsa_impl.rs:SalsaRequest:stale",
+            "docs/comparison.md::implicit::file:laravel-lsp/src/main.rs:stale",
+            "docs/route-cache-unification.md::implicit::file:laravel-lsp/src/main.rs:stale"
+          ]
+        },
+        {
+          "commit": "6b15282482",
+          "subject": "Retire the translation-key text scanner; parse every catalogue shape PHP allows ",
+          "new_findings": [
+            "CLAUDE.md::implicit::file:laravel-lsp/src/queries.rs:check",
+            "docs/route-cache-unification.md::implicit::file:laravel-lsp/src/route_discovery.rs:check"
+          ]
+        },
+        {
+          "commit": "b8f2995de6",
+          "subject": "perf: stop re-walking vendor on every request, and fix Livewire detection (#374)",
+          "new_findings": [
+            "CLAUDE.md::implicit::sym:laravel-lsp/src/main.rs:LaravelLanguageServer.execute_salsa_update:check",
+            "docs/rename.md::implicit::sym:laravel-lsp/src/main.rs:LaravelLanguageServer.prepare_rename:stale",
+            "docs/route-cache-unification.md::implicit::file:laravel-lsp/src/route_discovery.rs:stale",
+            "docs/route-cache-unification.md::implicit::sym:laravel-lsp/src/main.rs:LaravelLanguageServer.did_save:check",
+            "docs/route-cache-unification.md::implicit::sym:laravel-lsp/src/route_discovery.rs:build_route_index:check"
+          ]
+        }
+      ]
+    },
+    {
+      "repo": "moreau-project__moreau",
+      "full_name": "moreau-project/moreau",
+      "language": "C++",
+      "stars": 46,
+      "docs": [
+        "CLAUDE.md"
+      ],
+      "baseline_commit": "26244ec7bc",
+      "anchors_matched": 17,
+      "commits_evaluated": 30,
+      "doc_update_commits": 0,
+      "code_only_commits": 30,
+      "silent_drift_commits": 1,
+      "silent_drift_rate_pct": 3.3,
+      "final_counts": {
+        "fresh": 17,
+        "stale": 0,
+        "check": 0,
+        "deleted_target": 0,
+        "unresolved_anchor": 0,
+        "unlocked": 0
+      },
+      "sample_drift_events": [
+        {
+          "commit": "abf60c3f1b",
+          "subject": "Merge remote-tracking branch 'origin/main' into claude/input-validation",
+          "new_findings": [
+            "CLAUDE.md::implicit::sym:packages/moreau/tests/python/cone_test_utils.py:KKTProblem.solver:stale",
+            "docs/guide/solver-settings.md::implicit::sym:packages/moreau/tests/python/cone_test_utils.py:KKTProblem.solver:stale"
+          ]
+        }
+      ]
+    },
+    {
+      "repo": "netcode-io__yojimbo",
+      "full_name": "netcode-io/yojimbo",
+      "language": "Rust",
+      "stars": 48,
+      "docs": [
+        "CLAUDE.md"
+      ],
+      "baseline_commit": "0379b87935",
+      "anchors_matched": 16,
+      "commits_evaluated": 4,
+      "doc_update_commits": 0,
+      "code_only_commits": 4,
+      "silent_drift_commits": 0,
+      "silent_drift_rate_pct": 0.0,
+      "final_counts": {
+        "fresh": 16,
+        "stale": 0,
+        "check": 0,
+        "deleted_target": 0,
+        "unresolved_anchor": 0,
+        "unlocked": 0
+      },
+      "sample_drift_events": []
+    },
+    {
+      "repo": "openforis__collect-mobile",
+      "full_name": "openforis/collect-mobile",
+      "language": "Java",
+      "stars": 22,
+      "docs": [
+        "CLAUDE.md"
+      ],
+      "baseline_commit": "34b37b5e83",
+      "anchors_matched": 11,
+      "commits_evaluated": 5,
+      "doc_update_commits": 0,
+      "code_only_commits": 5,
+      "silent_drift_commits": 0,
+      "silent_drift_rate_pct": 0.0,
+      "final_counts": {
+        "fresh": 11,
+        "stale": 0,
+        "check": 0,
+        "deleted_target": 0,
+        "unresolved_anchor": 0,
+        "unlocked": 0
+      },
+      "sample_drift_events": []
+    },
+    {
+      "repo": "openshift__ocm-agent",
+      "full_name": "openshift/ocm-agent",
+      "language": "Go",
+      "stars": 2,
+      "docs": [
+        "CLAUDE.md"
+      ],
+      "baseline_commit": "f448559aee",
+      "anchors_matched": 11,
+      "commits_evaluated": 30,
+      "doc_update_commits": 0,
+      "code_only_commits": 30,
+      "silent_drift_commits": 1,
+      "silent_drift_rate_pct": 3.3,
+      "final_counts": {
+        "fresh": 9,
+        "stale": 1,
+        "check": 1,
+        "deleted_target": 0,
+        "unresolved_anchor": 0,
+        "unlocked": 0
+      },
+      "sample_drift_events": [
+        {
+          "commit": "8ba784bff2",
+          "subject": "ROSAENG-62134: Add rate-limit backoff guard for fleet mode HTTP 429 (#264)",
+          "new_findings": [
+            "CLAUDE.md::implicit::file:pkg/handlers/webhookreceiver.go:check",
+            "CLAUDE.md::implicit::file:pkg/handlers/webhookrhobsreceiver.go:stale"
+          ]
+        }
+      ]
+    },
+    {
+      "repo": "Prismer-AI__Prismer",
+      "error": "Command '['git', 'rev-list', '--reverse', 'HEAD']' returned non-zero exit status 128."
+    },
+    {
+      "repo": "radekamirko__C.R.I.S.P",
+      "full_name": "radekamirko/C.R.I.S.P",
+      "language": "Python",
+      "stars": 54,
+      "docs": [
+        "CLAUDE.md"
+      ],
+      "baseline_commit": "ca344475db",
+      "anchors_matched": 0,
+      "commits_evaluated": 15,
+      "note": "0 unambiguous symbol/file anchors matched in doc"
+    },
+    {
+      "repo": "reposwarm__reposwarm",
+      "error": "Command '['git', 'rev-list', '--reverse', 'HEAD']' returned non-zero exit status 128."
+    },
+    {
+      "repo": "ringsaturn__tzf-rs",
+      "full_name": "ringsaturn/tzf-rs",
+      "language": "Rust",
+      "stars": 112,
+      "docs": [
+        "AGENTS.md",
+        "CLAUDE.md"
+      ],
+      "baseline_commit": "ebcecfbdf4",
+      "anchors_matched": 30,
+      "commits_evaluated": 26,
+      "doc_update_commits": 0,
+      "code_only_commits": 26,
+      "silent_drift_commits": 5,
+      "silent_drift_rate_pct": 19.2,
+      "final_counts": {
+        "fresh": 12,
+        "stale": 12,
+        "check": 6,
+        "deleted_target": 0,
+        "unresolved_anchor": 0,
+        "unlocked": 0
+      },
+      "sample_drift_events": [
+        {
+          "commit": "cc364726f3",
+          "subject": "fix(clippy): use as_chunks in crc32_ieee",
+          "new_findings": [
+            "AGENTS.md::implicit::file:src/tzb/mod.rs:stale",
+            "AGENTS.md::implicit::file:src/tzb/reader.rs:check",
+            "CLAUDE.md::implicit::file:src/tzb/mod.rs:stale",
+            "CLAUDE.md::implicit::file:src/tzb/reader.rs:check"
+          ]
+        },
+        {
+          "commit": "7e95c514dc",
+          "subject": "Improve EmbeddedFinder performance (#212)",
+          "new_findings": [
+            "AGENTS.md::implicit::file:src/finder.rs:check",
+            "AGENTS.md::implicit::file:src/geojson.rs:check",
+            "AGENTS.md::implicit::file:src/lib.rs:stale",
+            "AGENTS.md::implicit::file:src/tzb/fuzzy.rs:stale",
+            "AGENTS.md::implicit::file:src/tzb/reader.rs:stale",
+            "AGENTS.md::implicit::sym:src/lib.rs:DefaultFinder:check",
+            "AGENTS.md::implicit::sym:src/lib.rs:EmbeddedFinder:check",
+            "CLAUDE.md::implicit::file:src/finder.rs:check",
+            "CLAUDE.md::implicit::file:src/geojson.rs:check",
+            "CLAUDE.md::implicit::file:src/lib.rs:stale"
+          ]
+        },
+        {
+          "commit": "4eddd29626",
+          "subject": "perf(fuzzy): probe only the zooms present in the point's 1\u00b0 cell (#218)",
+          "new_findings": [
+            "AGENTS.md::implicit::file:src/finder.rs:stale",
+            "CLAUDE.md::implicit::file:src/finder.rs:stale"
+          ]
+        },
+        {
+          "commit": "a22832912b",
+          "subject": "perf(fuzzy): flat tile grid instead of a hash probe per zoom; add get_tz_index (",
+          "new_findings": [
+            "AGENTS.md::implicit::sym:src/finder.rs:close_ring:check",
+            "CLAUDE.md::implicit::sym:src/finder.rs:close_ring:check"
+          ]
+        },
+        {
+          "commit": "fe319f00b7",
+          "subject": "fix(geojson): export coordinates without narrowing through f32 (#222)",
+          "new_findings": [
+            "AGENTS.md::implicit::file:src/geojson.rs:stale",
+            "CLAUDE.md::implicit::file:src/geojson.rs:stale"
+          ]
+        }
+      ]
+    },
+    {
+      "repo": "rlnorthcutt__analyzeRepo",
+      "full_name": "rlnorthcutt/analyzeRepo",
+      "language": "Go",
+      "stars": 23,
+      "docs": [
+        "CLAUDE.md"
+      ],
+      "baseline_commit": "3b61dcfd09",
+      "anchors_matched": 6,
+      "commits_evaluated": 4,
+      "doc_update_commits": 0,
+      "code_only_commits": 4,
+      "silent_drift_commits": 1,
+      "silent_drift_rate_pct": 25.0,
+      "final_counts": {
+        "fresh": 1,
+        "stale": 4,
+        "check": 1,
+        "deleted_target": 0,
+        "unresolved_anchor": 0,
+        "unlocked": 0
+      },
+      "sample_drift_events": [
+        {
+          "commit": "eeea072e91",
+          "subject": "running go fix",
+          "new_findings": [
+            "CLAUDE.md::implicit::file:cmd/root.go:stale",
+            "CLAUDE.md::implicit::file:internal/analyze/analyze.go:stale",
+            "CLAUDE.md::implicit::file:internal/tui/pipeline.go:stale",
+            "CLAUDE.md::implicit::file:internal/tui/wizard.go:stale",
+            "CLAUDE.md::implicit::sym:cmd/root.go:pipeline:check"
+          ]
+        }
+      ]
+    },
+    {
+      "repo": "rtk-ai__grit",
+      "full_name": "rtk-ai/grit",
+      "language": "Rust",
+      "stars": 129,
+      "docs": [
+        "AGENTS.md",
+        "CLAUDE.md"
+      ],
+      "baseline_commit": "29fd6b0684",
+      "anchors_matched": 0,
+      "commits_evaluated": 15,
+      "note": "0 unambiguous symbol/file anchors matched in doc"
+    },
+    {
+      "repo": "saubakirov__KZ-IT-telegram-list",
+      "full_name": "saubakirov/KZ-IT-telegram-list",
+      "language": "Python",
+      "stars": 148,
+      "docs": [
+        "AGENTS.md",
+        "CLAUDE.md"
+      ],
+      "baseline_commit": "59d14741af",
+      "anchors_matched": 6,
+      "commits_evaluated": 30,
+      "doc_update_commits": 0,
+      "code_only_commits": 30,
+      "silent_drift_commits": 1,
+      "silent_drift_rate_pct": 3.3,
+      "final_counts": {
+        "fresh": 5,
+        "stale": 1,
+        "check": 0,
+        "deleted_target": 0,
+        "unresolved_anchor": 0,
+        "unlocked": 0
+      },
+      "sample_drift_events": [
+        {
+          "commit": "cc8a25a494",
+          "subject": "[codex/20260828-201343__catalog_intake_commands/phase-a/executor] close exact ac",
+          "new_findings": [
+            "AGENTS.md::implicit::file:scripts/validate_schema.py:stale"
+          ]
+        }
+      ]
+    },
+    {
+      "repo": "sethlaw__sputr",
+      "full_name": "sethlaw/sputr",
+      "language": "Python",
+      "stars": 86,
+      "error": "no AGENTS.md or CLAUDE.md at baseline"
+    },
+    {
+      "repo": "Skykai521__StickerCamera",
+      "error": "Command '['git', 'rev-list', '--reverse', 'HEAD']' returned non-zero exit status 128."
+    },
+    {
+      "repo": "snykk__go-rest-boilerplate",
+      "full_name": "snykk/go-rest-boilerplate",
+      "language": "Go",
+      "stars": 162,
+      "docs": [
+        "AGENTS.md"
+      ],
+      "baseline_commit": "1939d0bda2",
+      "anchors_matched": 47,
+      "commits_evaluated": 13,
+      "doc_update_commits": 0,
+      "code_only_commits": 13,
+      "silent_drift_commits": 0,
+      "silent_drift_rate_pct": 0.0,
+      "final_counts": {
+        "fresh": 47,
+        "stale": 0,
+        "check": 0,
+        "deleted_target": 0,
+        "unresolved_anchor": 0,
+        "unlocked": 2
+      },
+      "sample_drift_events": []
+    },
+    {
+      "repo": "stefanbschneider__mobile-env",
+      "full_name": "stefanbschneider/mobile-env",
+      "language": "Python",
+      "stars": 158,
+      "docs": [
+        "CLAUDE.md"
+      ],
+      "baseline_commit": "9a137bcd78",
+      "anchors_matched": 21,
+      "commits_evaluated": 3,
+      "doc_update_commits": 1,
+      "code_only_commits": 2,
+      "silent_drift_commits": 1,
+      "silent_drift_rate_pct": 50.0,
+      "final_counts": {
+        "fresh": 22,
+        "stale": 1,
+        "check": 0,
+        "deleted_target": 0,
+        "unresolved_anchor": 0,
+        "unlocked": 0
+      },
+      "sample_drift_events": [
+        {
+          "commit": "4205dfdd33",
+          "subject": "Smoother, better-paced rendering + a real trained-policy demo GIF (#69)",
+          "new_findings": [
+            "CLAUDE.md::implicit::sym:mobile_env/core/base.py:MComCore:stale"
+          ]
+        }
+      ]
+    },
+    {
+      "repo": "tonbo-io__fusio",
+      "full_name": "tonbo-io/fusio",
+      "language": "Rust",
+      "stars": 407,
+      "docs": [
+        "AGENTS.md",
+        "CLAUDE.md"
+      ],
+      "baseline_commit": "511d7ac2a1",
+      "anchors_matched": 33,
+      "commits_evaluated": 22,
+      "doc_update_commits": 0,
+      "code_only_commits": 22,
+      "silent_drift_commits": 4,
+      "silent_drift_rate_pct": 18.2,
+      "final_counts": {
+        "fresh": 25,
+        "stale": 7,
+        "check": 1,
+        "deleted_target": 0,
+        "unresolved_anchor": 0,
+        "unlocked": 0
+      },
+      "sample_drift_events": [
+        {
+          "commit": "5232d43042",
+          "subject": "refactor: add monotic time method to executor (#254)",
+          "new_findings": [
+            "docs/fusio-manifest-rfd.md::implicit::sym:fusio/src/executor/mod.rs:Timer:stale"
+          ]
+        },
+        {
+          "commit": "cb24747210",
+          "subject": "fix(manifest): split read/write lease tracking (#262)",
+          "new_findings": [
+            "docs/fusio-manifest-rfd.md::implicit::sym:fusio-manifest/src/lease/mod.rs:LeaseStore:stale"
+          ]
+        },
+        {
+          "commit": "765afe7186",
+          "subject": "feat(fusio-manifest): optimize point get with sparse index range reads (#263)",
+          "new_findings": [
+            "docs/fusio-manifest-rfd.md::implicit::sym:fusio-manifest/src/checkpoint.rs:CheckpointStore:stale",
+            "docs/fusio-manifest-rfd.md::implicit::sym:fusio-manifest/src/context.rs:ManifestContext:stale",
+            "docs/fusio-manifest-rfd.md::implicit::sym:fusio-manifest/src/session.rs:ReadSession:stale",
+            "docs/fusio-manifest-rfd.md::implicit::sym:fusio-manifest/src/session.rs:WriteSession:stale",
+            "docs/fusio-manifest-rfd.md::implicit::sym:fusio-manifest/src/snapshot.rs:Snapshot:stale"
+          ]
+        },
+        {
+          "commit": "449f948cad",
+          "subject": "feat(aws): auto-refresh credentials via reqsign Signer",
+          "new_findings": [
+            "docs/fusio-manifest-rfd.md::implicit::sym:fusio/src/impls/remotes/aws/fs.rs:AmazonS3:check"
+          ]
+        }
+      ]
+    },
+    {
+      "repo": "Trystan-SA__rproc",
+      "full_name": "Trystan-SA/rproc",
+      "language": "Rust",
+      "stars": 133,
+      "docs": [
+        "CLAUDE.md"
+      ],
+      "baseline_commit": "69b0763434",
+      "anchors_matched": 9,
+      "commits_evaluated": 29,
+      "doc_update_commits": 0,
+      "code_only_commits": 29,
+      "silent_drift_commits": 4,
+      "silent_drift_rate_pct": 13.8,
+      "final_counts": {
+        "fresh": 3,
+        "stale": 4,
+        "check": 0,
+        "deleted_target": 0,
+        "unresolved_anchor": 0,
+        "unlocked": 3
+      },
+      "sample_drift_events": [
+        {
+          "commit": "d6ff3dbd01",
+          "subject": "fix(perf): eliminate UI stalls on the Performance tab (#40)",
+          "new_findings": [
+            "CLAUDE.md::implicit::file:src/app.rs:stale"
+          ]
+        },
+        {
+          "commit": "746fc25eb7",
+          "subject": "feat(ui): add pause/resume control to freeze sampling for inspection (#46)",
+          "new_findings": [
+            "CLAUDE.md::implicit::sym:src/monitor/sampler.rs:Sampler:stale"
+          ]
+        },
+        {
+          "commit": "a2484da6be",
+          "subject": "feat(perf): add battery panel to performance tab (#48)",
+          "new_findings": [
+            "CLAUDE.md::implicit::file:src/theme.rs:stale",
+            "CLAUDE.md::implicit::sym:src/monitor/sampler.rs:Snapshot:stale"
+          ]
+        },
+        {
+          "commit": "00cfd575a5",
+          "subject": "feat(ui): add light/dark theme toggle in settings (#50)",
+          "new_findings": [
+            "CLAUDE.md::implicit::file:src/settings.rs:stale",
+            "CLAUDE.md::implicit::sym:src/theme.rs:text:stale"
+          ]
+        }
+      ]
+    },
+    {
+      "repo": "ViewComfy__ViewComfy",
+      "error": "Command '['git', 'rev-list', '--reverse', 'HEAD']' returned non-zero exit status 128."
+    },
+    {
+      "repo": "vivocha__jsonref",
+      "full_name": "vivocha/jsonref",
+      "language": "TypeScript",
+      "stars": 15,
+      "docs": [
+        "CLAUDE.md"
+      ],
+      "baseline_commit": "495712e2f4",
+      "anchors_matched": 0,
+      "commits_evaluated": 5,
+      "note": "0 unambiguous symbol/file anchors matched in doc"
+    },
+    {
+      "repo": "vmDeshpande__ai-agent-automation",
+      "full_name": "vmDeshpande/ai-agent-automation",
+      "language": "TypeScript",
+      "stars": 179,
+      "error": "no AGENTS.md or CLAUDE.md at baseline"
+    },
+    {
+      "repo": "withLinda__claude-JSONL-browser",
+      "full_name": "withLinda/claude-JSONL-browser",
+      "language": "TypeScript",
+      "stars": 96,
+      "docs": [
+        "CLAUDE.md"
+      ],
+      "baseline_commit": "e36d9a814a",
+      "anchors_matched": 0,
+      "commits_evaluated": 16,
+      "note": "0 unambiguous symbol/file anchors matched in doc"
+    },
+    {
+      "repo": "yahiafarghaly__PrettyOS",
+      "full_name": "yahiafarghaly/PrettyOS",
+      "language": "C",
+      "stars": 53,
+      "error": "no AGENTS.md or CLAUDE.md at baseline"
+    },
+    {
+      "repo": "zhixianio__botdrop-android",
+      "error": "Command '['git', 'rev-list', '--reverse', 'HEAD']' returned non-zero exit status 128."
+    },
+    {
       "repo": "AgentMap",
+      "full_name": "jwwelbor/AgentMap",
+      "language": "Python",
+      "stars": 11,
       "docs": [
         "AGENTS.md"
       ],
       "baseline_commit": "5725464d1e",
       "anchors_matched": 120,
-      "commits_evaluated": 50,
+      "commits_evaluated": 30,
       "doc_update_commits": 0,
-      "code_only_commits": 50,
+      "code_only_commits": 30,
       "silent_drift_commits": 3,
-      "silent_drift_rate_pct": 6.0,
+      "silent_drift_rate_pct": 10.0,
       "final_counts": {
         "fresh": 47,
         "stale": 60,
@@ -136,28 +1780,6 @@
           ]
         }
       ]
-    },
-    {
-      "repo": "rust_on_nails",
-      "docs": [
-        "AGENTS.md"
-      ],
-      "baseline_commit": "295081ac82",
-      "anchors_matched": 1,
-      "commits_evaluated": 50,
-      "doc_update_commits": 0,
-      "code_only_commits": 50,
-      "silent_drift_commits": 0,
-      "silent_drift_rate_pct": 0.0,
-      "final_counts": {
-        "fresh": 0,
-        "stale": 0,
-        "check": 0,
-        "deleted_target": 0,
-        "unresolved_anchor": 0,
-        "unlocked": 0
-      },
-      "sample_drift_events": []
     }
   ]
 }

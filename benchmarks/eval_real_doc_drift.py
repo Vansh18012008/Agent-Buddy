@@ -16,13 +16,14 @@ For each repository:
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import json
 import subprocess
 import tempfile
 from pathlib import Path
 from typing import Any
 
-from agent_buddy.docs_guard import check_docs, doc_suggest, doc_sync
+from agent_buddy.docs_guard import check_docs, doc_sync
 
 DOC_NAMES = ("AGENTS.md", "CLAUDE.md")
 
@@ -51,8 +52,19 @@ def _build_implicit_lock(work: Path, db_path: Path) -> dict[str, Any]:
     return json.loads(lock_file.read_text(encoding="utf-8"))
 
 
-def evaluate_repo(repo_src: Path, *, max_commits: int = 50) -> dict[str, Any]:
+def evaluate_repo(
+    repo_src: Path,
+    *,
+    max_commits: int = 30,
+    meta: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     name = repo_src.name
+    base_info: dict[str, Any] = {"repo": name}
+    if meta:
+        base_info["full_name"] = meta.get("full_name", name)
+        base_info["language"] = meta.get("lang", "Unknown")
+        base_info["stars"] = meta.get("stars", 0)
+
     with tempfile.TemporaryDirectory() as td:
         work = Path(td) / name
         subprocess.run(
@@ -67,7 +79,7 @@ def evaluate_repo(repo_src: Path, *, max_commits: int = 50) -> dict[str, Any]:
             if c.strip()
         ]
         if not commits:
-            return {"repo": name, "error": "no commits"}
+            return {**base_info, "error": "no commits"}
 
         doc_commits: list[int] = []
         for idx, c in enumerate(commits):
@@ -88,7 +100,7 @@ def evaluate_repo(repo_src: Path, *, max_commits: int = 50) -> dict[str, Any]:
         _git(work, "checkout", "--quiet", base_commit)
         present_docs = [d for d in DOC_NAMES if (work / d).exists()]
         if not present_docs:
-            return {"repo": name, "error": "no AGENTS.md or CLAUDE.md at baseline"}
+            return {**base_info, "error": "no AGENTS.md or CLAUDE.md at baseline"}
 
         db_path = Path(td) / "graph.sqlite"
         lock_file = work / ".agent-buddy-lock.json"
@@ -96,7 +108,7 @@ def evaluate_repo(repo_src: Path, *, max_commits: int = 50) -> dict[str, Any]:
         anchors_count = len(lock_payload["anchors"])
         if anchors_count == 0:
             return {
-                "repo": name,
+                **base_info,
                 "docs": present_docs,
                 "baseline_commit": base_commit[:10],
                 "anchors_matched": 0,
@@ -108,7 +120,12 @@ def evaluate_repo(repo_src: Path, *, max_commits: int = 50) -> dict[str, Any]:
         silent_drift_commits = 0
         doc_update_commits = 0
         drift_events: list[dict[str, Any]] = []
-        last_report_counts: dict[str, int] = {"fresh": anchors_count, "stale": 0, "check": 0, "deleted_target": 0}
+        last_report_counts: dict[str, int] = {
+            "fresh": anchors_count,
+            "stale": 0,
+            "check": 0,
+            "deleted_target": 0,
+        }
 
         for c in follow_commits:
             changed = set(_changed_files(work, c))
@@ -147,7 +164,7 @@ def evaluate_repo(repo_src: Path, *, max_commits: int = 50) -> dict[str, Any]:
 
         code_commits = len(follow_commits) - doc_update_commits
         return {
-            "repo": name,
+            **base_info,
             "docs": present_docs,
             "baseline_commit": base_commit[:10],
             "anchors_matched": anchors_count,
@@ -155,23 +172,93 @@ def evaluate_repo(repo_src: Path, *, max_commits: int = 50) -> dict[str, Any]:
             "doc_update_commits": doc_update_commits,
             "code_only_commits": code_commits,
             "silent_drift_commits": silent_drift_commits,
-            "silent_drift_rate_pct": round(100.0 * silent_drift_commits / code_commits, 1) if code_commits else 0.0,
+            "silent_drift_rate_pct": round(100.0 * silent_drift_commits / code_commits, 1)
+            if code_commits
+            else 0.0,
             "final_counts": last_report_counts,
             "sample_drift_events": drift_events[:5],
         }
 
 
+def _summarize(results: list[dict[str, Any]]) -> dict[str, Any]:
+    with_anchors = [r for r in results if r.get("anchors_matched", 0) > 0 and r.get("code_only_commits", 0) > 0]
+    total_anchors = sum(r["anchors_matched"] for r in with_anchors)
+    total_commits = sum(r["code_only_commits"] for r in with_anchors)
+    total_drift_commits = sum(r["silent_drift_commits"] for r in with_anchors)
+    repos_with_drift = sum(1 for r in with_anchors if r["silent_drift_commits"] > 0)
+    stale_head = sum(r.get("final_counts", {}).get("stale", 0) for r in with_anchors)
+    check_head = sum(r.get("final_counts", {}).get("check", 0) for r in with_anchors)
+    deleted_head = sum(r.get("final_counts", {}).get("deleted_target", 0) for r in with_anchors)
+
+    by_lang: dict[str, dict[str, int]] = {}
+    for r in with_anchors:
+        lang = r.get("language", "Unknown")
+        b = by_lang.setdefault(
+            lang,
+            {"repos": 0, "repos_with_drift": 0, "anchors": 0, "code_commits": 0, "drift_commits": 0},
+        )
+        b["repos"] += 1
+        b["repos_with_drift"] += 1 if r["silent_drift_commits"] > 0 else 0
+        b["anchors"] += r["anchors_matched"]
+        b["code_commits"] += r["code_only_commits"]
+        b["drift_commits"] += r["silent_drift_commits"]
+
+    return {
+        "repos_scanned": len(results),
+        "repos_with_anchors_and_history": len(with_anchors),
+        "repos_with_silent_drift": repos_with_drift,
+        "repos_with_silent_drift_pct": round(100.0 * repos_with_drift / len(with_anchors), 1)
+        if with_anchors
+        else 0.0,
+        "total_anchors_matched": total_anchors,
+        "total_code_only_commits": total_commits,
+        "total_silent_drift_commits": total_drift_commits,
+        "overall_commit_drift_pct": round(100.0 * total_drift_commits / total_commits, 1)
+        if total_commits
+        else 0.0,
+        "final_head_findings": {
+            "stale": stale_head,
+            "check": check_head,
+            "deleted_target": deleted_head,
+        },
+        "by_language": by_lang,
+    }
+
+
+def _worker(args: tuple[Path, int, dict[str, Any] | None]) -> dict[str, Any]:
+    repo_src, max_commits, meta = args
+    try:
+        return evaluate_repo(repo_src, max_commits=max_commits, meta=meta)
+    except Exception as exc:
+        return {"repo": repo_src.name, "error": str(exc)}
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Measure silent doc drift across real GitHub repos")
     ap.add_argument("repos", nargs="+", type=Path)
-    ap.add_argument("--max-commits", type=int, default=50)
+    ap.add_argument("--max-commits", type=int, default=30)
+    ap.add_argument("--workers", type=int, default=4)
+    ap.add_argument("--meta-json", type=Path, default=None)
     ap.add_argument("--out", type=Path, default=None)
     args = ap.parse_args()
 
-    results = [evaluate_repo(r, max_commits=args.max_commits) for r in args.repos]
-    payload = {"repos": results}
+    meta_by_name: dict[str, dict[str, Any]] = {}
+    if args.meta_json and args.meta_json.exists():
+        for m in json.loads(args.meta_json.read_text(encoding="utf-8")):
+            slug = m["full_name"].replace("/", "__")
+            meta_by_name[slug] = m
+            meta_by_name[m["full_name"].split("/")[-1]] = m
+
+    tasks = [(r, args.max_commits, meta_by_name.get(r.name)) for r in args.repos]
+    if args.workers > 1 and len(tasks) > 1:
+        with concurrent.futures.ProcessPoolExecutor(max_workers=args.workers) as ex:
+            results = list(ex.map(_worker, tasks))
+    else:
+        results = [_worker(t) for t in tasks]
+
+    payload = {"summary": _summarize(results), "repos": results}
     text = json.dumps(payload, indent=2)
-    print(text)
+    print(json.dumps(payload["summary"], indent=2))
     if args.out is not None:
         args.out.write_text(text + "\n", encoding="utf-8")
     return 0
