@@ -111,6 +111,31 @@ CREATE VIRTUAL TABLE IF NOT EXISTS nodes_fts USING fts5(
     file_path,
     signature
 );
+
+CREATE TABLE IF NOT EXISTS call_sites (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    caller_id TEXT NOT NULL,
+    callee_name TEXT NOT NULL,
+    short_name TEXT NOT NULL,
+    is_dynamic INTEGER NOT NULL DEFAULT 0,
+    target_raw TEXT NOT NULL DEFAULT '',
+    file_path TEXT NOT NULL,
+    line INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS idx_call_sites_file ON call_sites(file_path);
+CREATE INDEX IF NOT EXISTS idx_call_sites_short ON call_sites(short_name);
+
+CREATE TABLE IF NOT EXISTS file_imports (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    file_path TEXT NOT NULL,
+    module_spec TEXT NOT NULL,
+    is_relative INTEGER NOT NULL DEFAULT 0,
+    relative_level INTEGER NOT NULL DEFAULT 0,
+    line INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS idx_file_imports_file ON file_imports(file_path);
 """
 
 
@@ -198,6 +223,8 @@ class GraphStore:
             (file_path,),
         )
         self.conn.execute("DELETE FROM nodes_fts WHERE file_path = ?", (file_path,))
+        self.conn.execute("DELETE FROM call_sites WHERE file_path = ?", (file_path,))
+        self.conn.execute("DELETE FROM file_imports WHERE file_path = ?", (file_path,))
         self.conn.execute("DELETE FROM files WHERE file_path = ?", (file_path,))
 
     def upsert_parsed_file(self, result: ParseResult) -> None:
@@ -243,26 +270,6 @@ class GraphStore:
                         "language": result.language,
                         "has_syntax_errors": result.has_syntax_errors,
                         "is_test_file": result.is_test_file,
-                        "imports": [
-                            {
-                                "module_spec": imp.module_spec,
-                                "imported_names": list(imp.imported_names),
-                                "is_relative": imp.is_relative,
-                                "relative_level": imp.relative_level,
-                                "line": imp.line,
-                            }
-                            for imp in result.imports
-                        ],
-                        "calls": [
-                            {
-                                "caller_node_id": c.caller_node_id,
-                                "callee_name": c.callee_name,
-                                "line": c.line,
-                                "is_dynamic": c.is_dynamic,
-                                "target_raw": c.target_raw,
-                            }
-                            for c in result.calls
-                        ],
                     }
                 ),
             ),
@@ -272,6 +279,30 @@ class GraphStore:
             "INSERT INTO nodes_fts(id, name, qualified_name, file_path, signature) VALUES (?, ?, ?, ?, ?)",
             (f_id, Path(result.file_path).name, result.file_path, result.file_path, ""),
         )
+        if result.imports:
+            self.conn.executemany(
+                "INSERT INTO file_imports(file_path, module_spec, is_relative, relative_level, line) VALUES (?, ?, ?, ?, ?)",
+                [
+                    (result.file_path, imp.module_spec, int(imp.is_relative), imp.relative_level, imp.line)
+                    for imp in result.imports
+                ],
+            )
+        if result.calls:
+            self.conn.executemany(
+                "INSERT INTO call_sites(caller_id, callee_name, short_name, is_dynamic, target_raw, file_path, line) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                [
+                    (
+                        c.caller_node_id,
+                        c.callee_name,
+                        c.callee_name.split(".")[-1] if c.callee_name else "",
+                        int(c.is_dynamic),
+                        c.target_raw,
+                        result.file_path,
+                        c.line,
+                    )
+                    for c in result.calls
+                ],
+            )
 
         for sym in result.symbols:
             self.conn.execute(
@@ -344,6 +375,18 @@ class GraphStore:
                 for e in edges
             ],
         )
+
+    def clear_derived_edges_for_files(self, file_paths: list[str]) -> None:
+        """Clear derived structural edges for a specific subset of files."""
+        if not file_paths:
+            return
+        for i in range(0, len(file_paths), 400):
+            chunk = file_paths[i : i + 400]
+            ph = ",".join("?" for _ in chunk)
+            self.conn.execute(
+                f"DELETE FROM edges WHERE kind IN ('contains', 'imports', 'calls', 'tests') AND file_path IN ({ph})",
+                chunk,
+            )
 
     def clear_derived_edges(self) -> None:
         """Clear cross-file resolved structural edges before rebuilding edge links."""

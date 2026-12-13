@@ -1,66 +1,21 @@
 {
   "commits_replayed": 15,
-  "initial_notes_seeded": 6,
+  "initial_notes_seeded": 20,
   "final_state": {
-    "commit": "b042a79",
-    "files_seen": 36,
-    "parsed": 7,
-    "fresh": 6,
-    "stale": 0,
-    "check": 0,
+    "commit": "64af9db",
+    "files_seen": 38,
+    "parsed": 6,
+    "fresh": 11,
+    "stale": 7,
+    "check": 2,
     "deleted_target": 0
   },
   "timeline": [
     {
-      "commit": "8e19243",
-      "files_seen": 1,
-      "parsed": 1,
-      "fresh": 6,
-      "stale": 0,
-      "check": 0,
-      "deleted_target": 0
-    },
-    {
-      "commit": "fed2abf",
-      "files_seen": 15,
-      "parsed": 14,
-      "fresh": 6,
-      "stale": 0,
-      "check": 0,
-      "deleted_target": 0
-    },
-    {
-      "commit": "d99519b",
-      "files_seen": 19,
-      "parsed": 6,
-      "fresh": 6,
-      "stale": 0,
-      "check": 0,
-      "deleted_target": 0
-    },
-    {
-      "commit": "ab2fb99",
-      "files_seen": 20,
-      "parsed": 1,
-      "fresh": 6,
-      "stale": 0,
-      "check": 0,
-      "deleted_target": 0
-    },
-    {
-      "commit": "ee39b72",
-      "files_seen": 24,
-      "parsed": 6,
-      "fresh": 6,
-      "stale": 0,
-      "check": 0,
-      "deleted_target": 0
-    },
-    {
       "commit": "107b39b",
       "files_seen": 29,
-      "parsed": 7,
-      "fresh": 6,
+      "parsed": 29,
+      "fresh": 20,
       "stale": 0,
       "check": 0,
       "deleted_target": 0
@@ -69,7 +24,7 @@
       "commit": "e01e704",
       "files_seen": 30,
       "parsed": 1,
-      "fresh": 6,
+      "fresh": 20,
       "stale": 0,
       "check": 0,
       "deleted_target": 0
@@ -78,7 +33,7 @@
       "commit": "5e31753",
       "files_seen": 30,
       "parsed": 0,
-      "fresh": 6,
+      "fresh": 20,
       "stale": 0,
       "check": 0,
       "deleted_target": 0
@@ -87,63 +42,108 @@
       "commit": "08518ea",
       "files_seen": 31,
       "parsed": 2,
-      "fresh": 6,
+      "fresh": 19,
       "stale": 0,
-      "check": 0,
+      "check": 1,
       "deleted_target": 0
     },
     {
       "commit": "7b72389",
       "files_seen": 31,
       "parsed": 4,
-      "fresh": 6,
-      "stale": 0,
-      "check": 0,
+      "fresh": 17,
+      "stale": 2,
+      "check": 1,
       "deleted_target": 0
     },
     {
       "commit": "f011fcd",
       "files_seen": 31,
       "parsed": 1,
-      "fresh": 6,
-      "stale": 0,
-      "check": 0,
+      "fresh": 17,
+      "stale": 2,
+      "check": 1,
       "deleted_target": 0
     },
     {
       "commit": "563b6bc",
       "files_seen": 32,
       "parsed": 5,
-      "fresh": 6,
-      "stale": 0,
-      "check": 0,
+      "fresh": 16,
+      "stale": 2,
+      "check": 2,
       "deleted_target": 0
     },
     {
       "commit": "4765cf1",
       "files_seen": 34,
       "parsed": 2,
-      "fresh": 6,
-      "stale": 0,
-      "check": 0,
+      "fresh": 16,
+      "stale": 2,
+      "check": 2,
       "deleted_target": 0
     },
     {
       "commit": "5ca41a9",
       "files_seen": 36,
       "parsed": 2,
-      "fresh": 6,
-      "stale": 0,
-      "check": 0,
+      "fresh": 16,
+      "stale": 2,
+      "check": 2,
       "deleted_target": 0
     },
     {
       "commit": "b042a79",
       "files_seen": 36,
       "parsed": 7,
-      "fresh": 6,
-      "stale": 0,
-      "check": 0,
+      "fresh": 13,
+      "stale": 6,
+      "check": 1,
+      "deleted_target": 0
+    },
+    {
+      "commit": "1cbd89e",
+      "files_seen": 38,
+      "parsed": 4,
+      "fresh": 13,
+      "stale": 6,
+      "check": 1,
+      "deleted_target": 0
+    },
+    {
+      "commit": "5eb598e",
+      "files_seen": 38,
+      "parsed": 10,
+      "fresh": 12,
+      "stale": 6,
+      "check": 2,
+      "deleted_target": 0
+    },
+    {
+      "commit": "7808427",
+      "files_seen": 38,
+      "parsed": 3,
+      "fresh": 12,
+      "stale": 6,
+      "check": 2,
+      "deleted_target": 0
+    },
+    {
+      "commit": "5acac88",
+      "files_seen": 38,
+      "parsed": 0,
+      "fresh": 12,
+      "stale": 6,
+      "check": 2,
+      "deleted_target": 0
+    },
+    {
+      "commit": "64af9db",
+      "files_seen": 38,
+      "parsed": 6,
+      "fresh": 11,
+      "stale": 7,
+      "check": 2,
       "deleted_target": 0
     }
   ]

@@ -106,7 +106,7 @@ When code changes on re-index:
 ## Evaluation Summary
 
 ### 1. Cold-Start 10-Task Matrix (Phases 0 & 4)
-30 matched runs across 10 frozen regression-test tasks (`F1`–`F5` on `pallets/flask`, `T1`–`T5` on `typescript-eslint`) using `agy` CLI 1.1.13 (`n=1` per task-condition; full logs in [PHASE_ZERO.md](PHASE_ZERO.md) and [PHASE_FOUR.md](PHASE_FOUR.md)):
+30 matched runs across 10 frozen regression-test tasks (`F1`–`F5` on `pallets/flask`, `T1`–`T5` on `typescript-eslint`) using `agy` CLI 1.1.13 (`n=1` per task-condition; full logs in [PHASE_ZERO.md](PHASE_ZERO.md) and [PHASE_FOUR.md](PHASE_FOUR.md)). *Note: Phases 4 and 7 agent-run comparisons used graphs built prior to the call-resolver fix (`64af9db`).*
 
 | Language | Condition | CLI `total_tokens` | Cache-inclusive | Duration | Focused tests |
 | --- | --- | ---: | ---: | ---: | --- |
@@ -132,16 +132,16 @@ Measured across 3 repeats per repository (`budget=4000`, saved in [benchmarks/sc
 
 | Repository | Files | Symbols | Tests | Edges | Median full index | No-op | 1-file changed | Retrieval median | DB size |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `Agent_Agent` | 38 | 199 | 31 | 3,200 | 0.169s | 5.19ms | 47.48ms | 15.12ms | 1.75 MB |
-| `pallets/flask` | 83 | 1,225 | 397 | 6,229 | 0.340s | 11.72ms | 108.21ms | 41.59ms | 3.65 MB |
-| `typescript-eslint` | 2,882 | 29,557 | 1,000 | 156,595 | 49.490s | 404.52ms | 6,976.45ms | 407.17ms | 157.95 MB |
+| `Agent_Agent` | 38 | 200 | 31 | 3,275 | 0.181s | 2.69ms | 5.64ms | 15.26ms | 1.84 MB |
+| `pallets/flask` | 83 | 1,225 | 397 | 6,229 | 0.356s | 5.07ms | 20.32ms | 38.40ms | 3.61 MB |
+| `typescript-eslint` | 2,882 | 29,557 | 1,000 | 156,595 | 49.999s | 163.86ms | 8,056.85ms | 410.77ms | 167.02 MB |
 
-*(Note: Adding SQLite FTS5 indexing increased `typescript-eslint` cold full-index time from `12.68s` to `49.49s`, and 1-file-changed incremental re-indexing takes `6.98s` because derived edges are currently rebuilt `O(repo)` from stored `File` refs.)*
+*(Note: `call_sites` and `file_imports` tables cut no-op incremental to `163.86ms` on `typescript-eslint` and 1-file-changed to `5.64ms` on `Agent_Agent` / `20.32ms` on `Flask`; changing a high-fan-in `typescript-eslint` file still takes `~8.06s` due to `FTS5` row deletion and affected-caller edge re-resolution.)*
 
 ### 5. Retrieval Quality, Staleness & Unknown-Call Ablations (Zero-LLM)
 - **Gold-file `Recall@budget` ([eval_retrieval_quality.py](benchmarks/eval_retrieval_quality.py), [retrieval_quality.json](benchmarks/retrieval_quality.json)):** On `pallets/flask`, 2-hop PPR achieves `1.000` recall (`0.900` MRR) across `1k/2k/4k/8k` budgets vs. `0.900` (`0.800` MRR) for keyword-only matching. On `typescript-eslint`, with SQLite FTS5 + file-path seeding, 2-hop PPR achieves `0.300` recall at `1k` (`0.000` for keyword-only) and `0.200–0.300` across `2k–8k` (up from `0.100–0.200`).
 - **Controlled Staleness & AST-Hash Study ([eval_staleness_ablation.py](benchmarks/eval_staleness_ablation.py), [staleness_ablation.json](benchmarks/staleness_ablation.json)):** Across 4 semantic and 4 cosmetic mutations, raw-byte hashing catches `100%` of semantic changes but triggers `100%` false-positive staleness on whitespace/comment edits, whereas both regex-normalized and Tree-sitter AST-normalized hashing achieve `100%` true-positive and `0%` false-positive staleness. Direct callers are flagged `check` while unrelated siblings remain `fresh`.
-- **Git-History Replay ([eval_git_history_staleness.py](benchmarks/eval_git_history_staleness.py), [git_history_staleness.json](benchmarks/git_history_staleness.json)):** Replayed 15 commits on `Agent_Agent` with 6 seeded initial notes (`6` `fresh`, `0` `stale` across non-mutating doc/benchmark commits).
+- **Git-History Replay ([eval_git_history_staleness.py](benchmarks/eval_git_history_staleness.py), [git_history_staleness.json](benchmarks/git_history_staleness.json)):** Replayed 15 commits on `Agent_Agent` with 20 seeded initial notes (`11` `fresh`, `7` `stale`, `2` `check`, `0` `deleted_target`).
 - **Unknown-Call Breakdown & Caller Fan-In ([eval_unknown_calls.py](benchmarks/eval_unknown_calls.py), [unknown_calls_breakdown.json](benchmarks/unknown_calls_breakdown.json)):** Of `2,469` unknown calls in Flask (`71%` of calls), `1,627` are `unresolved_member_call`, `401` `builtin_or_test_api`, `273` `unresolved_bare_call`, `78` `chained_member_call`, `47` `string_bracket_member`, and `43` true `dynamic_or_computed` (caller fan-in median `1.0`, p95 `13`, max `45`). Of `84,936` unknown calls in `typescript-eslint` (`71%` of calls), `56,986` (`67.1%`) are `string_bracket_member` (`obj['method']` in obfuscated/minified test fixtures), `13,555` `unresolved_bare_call`, `8,145` `unresolved_member_call`, `5,033` `builtin_or_test_api`, `133` `chained_member_call`, and `1,084` (`1.3%`) true `dynamic_or_computed` (caller fan-in median `1.0`, p95 `5`, max `409`).
 
 ### 6. Track B: Repeated-Run Hash-Verification On vs. Off Study (`n=5`, 95% CI)

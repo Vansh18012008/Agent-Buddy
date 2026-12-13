@@ -104,34 +104,14 @@ class CodeIndexer:
         rid = repo_id or f"{repo_root.name}:{sha256_bytes(str(repo_root).encode())[:12]}"
         store = GraphStore(db_path=db_path, repo_id=rid)
         try:
-            old_node_hashes = {
-                r["id"]: r["content_hash"]
-                for r in store.conn.execute(
-                    "SELECT id, content_hash FROM nodes WHERE kind IN ('File', 'Symbol')"
-                ).fetchall()
-            }
-            old_callers_by_target: dict[str, set[str]] = {}
-            for er in store.conn.execute(
-                "SELECT source_id, target_id FROM edges WHERE kind = 'calls' AND confidence IN ('exact', 'heuristic') AND target_id IS NOT NULL"
-            ).fetchall():
-                old_callers_by_target.setdefault(er["target_id"], set()).add(er["source_id"])
-
             existing_stats = {} if full else store.get_file_stats()
-            if full:
-                for old_path in list(store.get_file_hashes().keys()):
-                    store.delete_file_records(old_path)
-
             source_files = self._iter_source_files(repo_root)
             seen_paths = {rel for rel, _, _ in source_files}
             deleted_paths = sorted(set(existing_stats.keys()) - seen_paths)
 
-            for dpath in deleted_paths:
-                store.delete_file_records(dpath)
-
-            parsed_count = 0
+            # Determine which files actually need re-parsing before touching old records
+            to_parse: list[tuple[str, Path, LanguagePlugin, os.stat_result, bytes | None]] = []
             skipped_count = 0
-            contains_edges: list[EdgeRecord] = []
-
             for rel_path, full_path, plugin in source_files:
                 try:
                     st = full_path.stat()
@@ -153,54 +133,115 @@ class CodeIndexer:
                     )
                     skipped_count += 1
                     continue
+                to_parse.append((rel_path, full_path, plugin, st, raw_bytes))
 
+            parsed_paths = [rel for rel, _, _, _, _ in to_parse]
+            touched_paths = sorted(set(parsed_paths) | set(deleted_paths))
+
+            if not full and not touched_paths:
+                store.commit()
+                return IndexReport(
+                    repo_root=str(repo_root),
+                    db_path=str(db_path),
+                    total_files_seen=len(source_files),
+                    parsed_files=0,
+                    skipped_unchanged=skipped_count,
+                    deleted_files=0,
+                    edges_written=0,
+                )
+
+            # Snapshot old hashes and callers only for touched files (or all on full=True)
+            if full:
+                old_node_hashes = {
+                    r["id"]: r["content_hash"]
+                    for r in store.conn.execute(
+                        "SELECT id, content_hash FROM nodes WHERE kind IN ('File', 'Symbol')"
+                    ).fetchall()
+                }
+                old_callers_by_target: dict[str, set[str]] = {}
+                for er in store.conn.execute(
+                    "SELECT source_id, target_id FROM edges WHERE kind = 'calls' AND confidence IN ('exact', 'heuristic') AND target_id IS NOT NULL"
+                ).fetchall():
+                    old_callers_by_target.setdefault(er["target_id"], set()).add(er["source_id"])
+                for old_path in list(store.get_file_hashes().keys()):
+                    store.delete_file_records(old_path)
+            else:
+                old_node_hashes = {}
+                old_callers_by_target = {}
+                for i in range(0, len(touched_paths), 400):
+                    chunk = touched_paths[i : i + 400]
+                    ph = ",".join("?" for _ in chunk)
+                    for r in store.conn.execute(
+                        f"SELECT id, content_hash FROM nodes WHERE kind IN ('File', 'Symbol') AND file_path IN ({ph})",
+                        chunk,
+                    ).fetchall():
+                        old_node_hashes[r["id"]] = r["content_hash"]
+                old_ids = list(old_node_hashes.keys())
+                for i in range(0, len(old_ids), 400):
+                    chunk = old_ids[i : i + 400]
+                    ph = ",".join("?" for _ in chunk)
+                    for er in store.conn.execute(
+                        f"SELECT source_id, target_id FROM edges WHERE kind = 'calls' AND confidence IN ('exact', 'heuristic') AND target_id IN ({ph})",
+                        chunk,
+                    ).fetchall():
+                        old_callers_by_target.setdefault(er["target_id"], set()).add(er["source_id"])
+
+            for dpath in deleted_paths:
+                store.delete_file_records(dpath)
+
+            parsed_count = 0
+            changed_sym_names: set[str] = set()
+            for rel_path, _, plugin, st, raw_bytes in to_parse:
+                assert raw_bytes is not None
                 result = plugin.parse_file(rel_path, raw_bytes)
                 result.mtime_ns = st.st_mtime_ns
                 result.file_size = st.st_size
+                for sym in result.symbols:
+                    changed_sym_names.add(sym.name)
                 store.upsert_parsed_file(result)
                 parsed_count += 1
 
-                f_id = file_node_id(rel_path)
-                for sym in result.symbols:
-                    parent = sym.parent_node_id or f_id
-                    contains_edges.append(
-                        EdgeRecord(
-                            source_id=parent,
-                            target_id=sym.node_id,
-                            kind=EdgeKind.CONTAINS,
-                            confidence=Confidence.EXACT,
-                            file_path=rel_path,
-                            line=sym.start_line,
-                        )
-                    )
-                for tst in result.tests:
-                    contains_edges.append(
-                        EdgeRecord(
-                            source_id=f_id,
-                            target_id=tst.node_id,
-                            kind=EdgeKind.CONTAINS,
-                            confidence=Confidence.EXACT,
-                            file_path=rel_path,
-                            line=tst.start_line,
-                        )
-                    )
-
-            # Rebuild derived edges (contains for skipped files are preserved if we only clear non-contains,
-            # or simpler: rebuild all derived edges from nodes table!)
-            if parsed_count > 0 or deleted_paths or full:
-                edges = self._build_all_edges(store)
-                store.clear_derived_edges()
+            # Incremental O(affected_files) edge resolution for small edits; full rebuild on full/bulk/delete
+            if not full and not deleted_paths and 0 < parsed_count <= 25:
+                affected = set(parsed_paths)
+                if changed_sym_names:
+                    sym_list = list(changed_sym_names)
+                    for i in range(0, len(sym_list), 400):
+                        chunk = sym_list[i : i + 400]
+                        ph = ",".join("?" for _ in chunk)
+                        for r in store.conn.execute(
+                            f"SELECT DISTINCT file_path FROM call_sites WHERE short_name IN ({ph})",
+                            chunk,
+                        ).fetchall():
+                            affected.add(r["file_path"])
+                affected_list = sorted(affected)
+                edges = self._build_edges_for_files(store, affected_list)
+                store.clear_derived_edges_for_files(affected_list)
                 store.insert_edges(edges)
                 edges_written = len(edges)
             else:
-                edges_written = 0
+                edges = self._build_edges_for_files(store, None)
+                store.clear_derived_edges()
+                store.insert_edges(edges)
+                edges_written = len(edges)
 
-            new_node_hashes = {
-                r["id"]: r["content_hash"]
-                for r in store.conn.execute(
-                    "SELECT id, content_hash FROM nodes WHERE kind IN ('File', 'Symbol')"
-                ).fetchall()
-            }
+            if full:
+                new_node_hashes = {
+                    r["id"]: r["content_hash"]
+                    for r in store.conn.execute(
+                        "SELECT id, content_hash FROM nodes WHERE kind IN ('File', 'Symbol')"
+                    ).fetchall()
+                }
+            else:
+                new_node_hashes = {}
+                for i in range(0, len(touched_paths), 400):
+                    chunk = touched_paths[i : i + 400]
+                    ph = ",".join("?" for _ in chunk)
+                    for r in store.conn.execute(
+                        f"SELECT id, content_hash FROM nodes WHERE kind IN ('File', 'Symbol') AND file_path IN ({ph})",
+                        chunk,
+                    ).fetchall():
+                        new_node_hashes[r["id"]] = r["content_hash"]
             extra_changed = {
                 nid
                 for nid, old_h in old_node_hashes.items()
@@ -227,7 +268,9 @@ class CodeIndexer:
         finally:
             store.close()
 
-    def _build_all_edges(self, store: GraphStore) -> list[EdgeRecord]:
+    def _build_edges_for_files(
+        self, store: GraphStore, target_files: list[str] | None
+    ) -> list[EdgeRecord]:
         nodes = store.get_all_nodes_for_linking()
         file_nodes: dict[str, dict] = {}
         qname_by_file: dict[str, dict[str, str]] = {}
@@ -236,6 +279,8 @@ class CodeIndexer:
         symbols_by_name: dict[str, list[tuple[str, str]]] = {}
         test_nodes: dict[str, dict] = {}
         edges: list[EdgeRecord] = []
+
+        target_set = set(target_files) if target_files is not None else None
 
         for n in nodes:
             if n["kind"] == NodeKind.FILE.value:
@@ -248,8 +293,10 @@ class CodeIndexer:
             elif n["kind"] == NodeKind.TEST.value:
                 test_nodes[n["id"]] = n
 
-        # Reconstruct contains edges from symbol/test hierarchy
+        # Reconstruct contains edges for target_files (or all files)
         for n in nodes:
+            if target_set is not None and n["file_path"] not in target_set:
+                continue
             if n["kind"] in {NodeKind.SYMBOL.value, NodeKind.TEST.value}:
                 f_id = file_node_id(n["file_path"])
                 parent_id = f_id
@@ -269,15 +316,39 @@ class CodeIndexer:
                 )
 
         all_file_paths = set(file_nodes.keys())
+        files_to_resolve = sorted(target_set & all_file_paths) if target_set is not None else sorted(all_file_paths)
 
-        for fpath, fnode in file_nodes.items():
+        imports_by_file: dict[str, list[dict]] = {}
+        calls_by_file: dict[str, list[dict]] = {}
+        if target_set is None:
+            for r in store.conn.execute("SELECT file_path, module_spec, is_relative, relative_level, line FROM file_imports").fetchall():
+                imports_by_file.setdefault(r["file_path"], []).append(dict(r))
+            for r in store.conn.execute("SELECT caller_id, callee_name, is_dynamic, target_raw, file_path, line FROM call_sites").fetchall():
+                calls_by_file.setdefault(r["file_path"], []).append(dict(r))
+        else:
+            for i in range(0, len(files_to_resolve), 400):
+                chunk = files_to_resolve[i : i + 400]
+                ph = ",".join("?" for _ in chunk)
+                for r in store.conn.execute(
+                    f"SELECT file_path, module_spec, is_relative, relative_level, line FROM file_imports WHERE file_path IN ({ph})",
+                    chunk,
+                ).fetchall():
+                    imports_by_file.setdefault(r["file_path"], []).append(dict(r))
+                for r in store.conn.execute(
+                    f"SELECT caller_id, callee_name, is_dynamic, target_raw, file_path, line FROM call_sites WHERE file_path IN ({ph})",
+                    chunk,
+                ).fetchall():
+                    calls_by_file.setdefault(r["file_path"], []).append(dict(r))
+
+        for fpath in files_to_resolve:
+            fnode = file_nodes[fpath]
             extra = json.loads(fnode["extra_json"] or "{}")
             lang = extra.get("language", "")
             is_test_file = bool(extra.get("is_test_file", False))
             f_id = fnode["id"]
             imported_target_files: list[str] = []
 
-            for imp in extra.get("imports", []):
+            for imp in imports_by_file.get(fpath, ()):
                 target_file = self._resolve_import(fpath, lang, imp, all_file_paths)
                 if target_file is not None:
                     imported_target_files.append(target_file)
@@ -305,8 +376,8 @@ class CodeIndexer:
                         )
                     )
 
-            for call in extra.get("calls", []):
-                caller_id = call["caller_node_id"]
+            for call in calls_by_file.get(fpath, ()):
+                caller_id = call["caller_id"]
                 callee = call["callee_name"]
                 line = call.get("line", 0)
                 if call.get("is_dynamic"):
