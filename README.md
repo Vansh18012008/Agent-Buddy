@@ -46,7 +46,7 @@ agent-buddy install-hook .
 Multiple symbols or file globs (`file:src/*.py`) can be anchored per block.
 
 <!-- agent-buddy: sym:src/auth.py:verify_token?mode=signature -->
-Signature-only mode hashes only the signature + decorators, ignoring body-only refactors.
+Signature-only mode hashes only the function/class signature header, ignoring body-only refactors.
 ```
 
 ### 5-Line GitHub Actions PR Check

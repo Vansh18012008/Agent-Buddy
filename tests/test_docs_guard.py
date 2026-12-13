@@ -350,7 +350,8 @@ def test_rust_java_cpp_plugins_and_doc_coverage(tmp_path: Path) -> None:
     rs_b = RustPlugin().parse_file("lib.rs", b"// comment\npub fn f() -> i32 {\n  1\n}\n")
     assert rs_a.symbols[0].content_hash == rs_b.symbols[0].content_hash
 
-    jv_a = JavaPlugin().parse_file("A.java", b"class A { void f() {} }\n")
+    jv_a = JavaPlugin().parse_file("A.java", b"import com.example.static_utils.Foo;\nclass A { void f() {} }\n")
+    assert jv_a.imports[0].module_spec == "com.example.static_utils.Foo"
     jv_b = JavaPlugin().parse_file("A.java", b"/* doc */\nclass A {\n  void f() {}\n}\n")
     assert jv_a.symbols[0].content_hash == jv_b.symbols[0].content_hash
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import tree_sitter
@@ -171,7 +172,7 @@ class JavaPlugin(LanguagePlugin):
                     self._walk(body, source, rel_path, is_test_file, new_scope, owner_id, result)
 
             elif child.type == "import_declaration":
-                spec = _node_text(child, source).replace("import", "").replace("static", "").rstrip(";").strip()
+                spec = re.sub(r"^import\s+(?:static\s+)?", "", _node_text(child, source)).rstrip(";").strip()
                 if spec:
                     result.imports.append(
                         ImportRef(source_file=rel_path, module_spec=spec, line=child.start_point[0] + 1)
