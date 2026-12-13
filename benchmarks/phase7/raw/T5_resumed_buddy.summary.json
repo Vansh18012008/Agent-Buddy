@@ -1,0 +1,14 @@
+{
+  "task_id": "T5",
+  "condition": "resumed_agent_buddy",
+  "seeded_notes": 2,
+  "index_duration_s": 14.917,
+  "status": "ERROR",
+  "duration_seconds": 598.089689998,
+  "time_to_first_edit_seconds": 209.933,
+  "tokens_before_first_edit": 131987,
+  "total_tokens": 172359,
+  "cache_read_tokens": 2670061,
+  "cache_inclusive_tokens": 2842420,
+  "test_exit_code": 0
+}

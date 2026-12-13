@@ -1,0 +1,14 @@
+{
+  "task_id": "T1",
+  "condition": "resumed_agent_buddy",
+  "seeded_notes": 3,
+  "index_duration_s": 14.707,
+  "status": "SUCCESS",
+  "duration_seconds": 292.654463426,
+  "time_to_first_edit_seconds": 217.736,
+  "tokens_before_first_edit": 163632,
+  "total_tokens": 203907,
+  "cache_read_tokens": 3476175,
+  "cache_inclusive_tokens": 3680082,
+  "test_exit_code": 0
+}
