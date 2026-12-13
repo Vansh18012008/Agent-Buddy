@@ -14,8 +14,9 @@ Agent Buddy binds sections of `CLAUDE.md`, `AGENTS.md`, and `docs/**/*.md` to Tr
 ```bash
 pip install -e .
 
-# 1. Scan CLAUDE.md / AGENTS.md for backticked symbols and suggest anchors
+# 1. Scan CLAUDE.md / AGENTS.md for backticked symbols and suggest (or auto-insert) anchors
 agent-buddy doc-suggest .
+agent-buddy doc-suggest . --apply
 
 # 2. Index the repo and write/update .agent-buddy-lock.json (commit this file)
 agent-buddy doc-sync .
@@ -23,6 +24,11 @@ agent-buddy doc-sync .
 # 3. Verify doc freshness (locally, in pre-push hook, or against a PR base branch)
 agent-buddy check-docs .
 agent-buddy check-docs . --base origin/main --format github --strict
+agent-buddy check-docs . --implicit   # Zero-comment mode using backticked symbol names
+
+# 4. Auto-repair moved symbol anchors and find undocumented high-fan-in blind spots
+agent-buddy doc-fix .
+agent-buddy doc-coverage .
 
 # Optional: install .git/hooks/pre-push
 agent-buddy install-hook .
@@ -36,6 +42,9 @@ agent-buddy install-hook .
 
 <!-- agent-buddy: sym:src/a.py:foo, sym:src/b.py:bar -->
 Multiple symbols or file globs (`file:src/*.py`) can be anchored per block.
+
+<!-- agent-buddy: sym:src/auth.py:verify_token?mode=signature -->
+Signature-only mode hashes only the signature + decorators, ignoring body-only refactors.
 ```
 
 ### 5-Line GitHub Actions PR Check
@@ -81,14 +90,18 @@ agent_buddy/
   notes.py               # Persistent Note & Decision freshness + caller `check` propagation
   retrieval.py           # Indexed NOCASE + FTS5 + 2-hop PPR context packer & impact()
   mcp_server.py          # Companion stdio MCP server (check_docs, context, impact, tests_for, notes)
-  cli.py                 # CLI entrypoint (`doc-sync`, `check-docs`, `doc-suggest`, `install-hook`, etc.)
+  cli.py                 # CLI entrypoint (`doc-sync`, `check-docs`, `doc-suggest`, `doc-fix`, `doc-coverage`, `install-hook`, etc.)
   config.py              # `.agent-buddy.toml` / `.agent-buddy.json` loader
   plugins/
     python_plugin.py     # Python AST hashing (incl. decorators, MRO bases, import aliases)
     jsts_plugin.py       # JS/TS AST hashing (ESM, CommonJS require, heritage, callbacks)
     go_plugin.py         # Go AST hashing (structs, generic receivers, chained calls, package scope)
+    rust_plugin.py       # Rust AST hashing (structs, enums, traits, impls, #[test], use)
+    java_plugin.py       # Java AST hashing (classes, interfaces, enums, @Test, imports)
+    cpp_plugin.py        # C/C++ AST hashing (structs, classes, functions, #include, calls)
   scheduler.py           # [Experimental] Lease-based async worktree scheduler
   viewer.py              # [Experimental] Local HTTP graph viewer
+extensions/vscode/       # VS Code / Cursor extension highlighting stale/check anchors in Markdown
 ```
 
 ### Configuration (`.agent-buddy.toml`)

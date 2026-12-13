@@ -90,7 +90,7 @@ class RustPlugin(LanguagePlugin):
         for child in node.children:
             if child.type == "attribute_item":
                 txt = _node_text(child, source)
-                prev_was_test_attr = "test" in txt
+                prev_was_test_attr = prev_was_test_attr or ("test" in txt)
                 continue
 
             if child.type in {"struct_item", "enum_item", "trait_item"}:

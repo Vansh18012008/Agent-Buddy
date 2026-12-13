@@ -69,10 +69,11 @@ runs:
           const rep = JSON.parse(fs.readFileSync('/tmp/ab-check-docs.json', 'utf8'));
           const marker = '<!-- agent-buddy-pr-comment -->';
           const c = rep.counts || {};
+          const esc = s => String(s || '').replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
           const rows = (rep.findings || [])
             .filter(f => f.status !== 'fresh')
             .slice(0, 30)
-            .map(f => `| \`${f.status}\` | \`${f.doc_path}:${f.line}\` | \`${f.target_id}\` | ${f.moved_to ? `Moved to \`${f.moved_to}\`` : f.message} |`)
+            .map(f => `| \`${esc(f.status)}\` | \`${esc(f.doc_path)}:${f.line}\` | \`${esc(f.target_id)}\` | ${f.moved_to ? `Moved to \`${esc(f.moved_to)}\`` : esc(f.message)} |`)
             .join('\n');
           const table = rows
             ? `\n\n| Status | Location | Anchor | Details |\n| --- | --- | --- | --- |\n${rows}`

@@ -371,3 +371,39 @@ def test_rust_java_cpp_plugins_and_doc_coverage(tmp_path: Path) -> None:
     assert "App" not in blind_names
     assert "App.start" not in blind_names
     assert cli_main(["doc-coverage", str(repo), "--db", str(db), "--format", "json"]) == 0
+
+
+def test_rust_stacked_test_attr_and_doc_fix_prefix_boundary(tmp_path: Path) -> None:
+    from agent_buddy.docs_guard import doc_fix
+    from agent_buddy.plugins.rust_plugin import RustPlugin
+
+    rs = RustPlugin().parse_file(
+        "lib.rs",
+        b"#[test]\n#[should_panic]\n#[ignore]\nfn panics() { }\n",
+    )
+    assert len(rs.tests) == 1
+    assert rs.tests[0].name == "panics"
+
+    repo = tmp_path / "prefix_fix"
+    repo.mkdir()
+    old_py = repo / "old.py"
+    old_py.write_text(
+        "def foo_bar():\n    return 1\n\ndef foo():\n    return 2\n",
+        encoding="utf-8",
+    )
+    agents = repo / "AGENTS.md"
+    agents.write_text(
+        "<!-- agent-buddy: sym:old.py:foo_bar, sym:old.py:foo -->\nHelpers.\n",
+        encoding="utf-8",
+    )
+    doc_sync(repo)
+
+    # Move only `foo` to `new.py` while keeping `foo_bar` in `old.py`
+    old_py.write_text("def foo_bar():\n    return 1\n", encoding="utf-8")
+    (repo / "new.py").write_text("def foo():\n    return 2\n", encoding="utf-8")
+
+    fix_res = doc_fix(repo)
+    assert fix_res["fixed_anchors"] == 1
+    updated = agents.read_text(encoding="utf-8")
+    assert "sym:old.py:foo_bar, sym:new.py:foo -->" in updated
+    assert check_docs(repo).counts["fresh"] == 2

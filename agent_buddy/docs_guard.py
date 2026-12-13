@@ -798,9 +798,12 @@ def doc_fix(
             updated_line = raw_line
             if idx in line_map:
                 for old_tid, new_tid in line_map[idx]:
-                    if old_tid in updated_line:
-                        updated_line = updated_line.replace(old_tid, new_tid, 1)
-                        fixed_count += 1
+                    pat = re.compile(
+                        rf"(?<![^\s,:]){re.escape(old_tid)}(?=(?:\?mode=signature|#signature)?(?:[\s,]|-->|$))"
+                    )
+                    updated_line, n_subs = pat.subn(new_tid, updated_line, count=1)
+                    if n_subs:
+                        fixed_count += n_subs
             new_lines.append(updated_line)
         new_text = "".join(new_lines)
         if new_text != orig_text:
