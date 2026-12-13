@@ -27,6 +27,8 @@ def _update_fence(line: str, fence: tuple[str, int] | None) -> tuple[tuple[str, 
     token = m.group(1)
     ch, length = token[0], len(token)
     if fence is None:
+        if ch == "`" and "`" in line[m.end() :]:
+            return fence, False
         return (ch, length), True
     if ch == fence[0] and length >= fence[1] and line.strip() == token:
         return None, True
@@ -166,6 +168,25 @@ def _load_lockfile(lock_path: Path) -> dict[str, dict[str, Any]]:
         return {}
 
 
+def _owned_descendants(store: GraphStore, root_ids: set[str]) -> dict[str, set[str]]:
+    """Expand each anchor target_id across CONTAINS edges (e.g. File -> Class -> Method)."""
+    contains_adj: dict[str, list[str]] = {}
+    for er in store.conn.execute("SELECT source_id, target_id FROM edges WHERE kind = 'contains' AND target_id IS NOT NULL").fetchall():
+        contains_adj.setdefault(er["source_id"], []).append(er["target_id"])
+    owned: dict[str, set[str]] = {}
+    for rid in root_ids:
+        seen: set[str] = {rid}
+        stack = [rid]
+        while stack:
+            cur = stack.pop()
+            for ch in contains_adj.get(cur, ()):
+                if ch not in seen:
+                    seen.add(ch)
+                    stack.append(ch)
+        owned[rid] = seen
+    return owned
+
+
 def doc_sync(
     repo_root: Path,
     db_path: Path | None = None,
@@ -190,14 +211,24 @@ def doc_sync(
             r["file_path"]: r["content_hash"]
             for r in store.conn.execute("SELECT file_path, content_hash FROM files").fetchall()
         }
-        callees_by_caller: dict[str, dict[str, str]] = {}
+        anchor_targets = {a.target_id for a in anchors}
+        owned_by_target = _owned_descendants(store, anchor_targets)
+        raw_callees: dict[str, set[str]] = {}
         for er in store.conn.execute(
             "SELECT DISTINCT source_id, target_id FROM edges "
             "WHERE kind = 'calls' AND confidence IN ('exact', 'heuristic') AND target_id IS NOT NULL"
         ).fetchall():
-            th = node_hashes.get(er["target_id"])
-            if th:
-                callees_by_caller.setdefault(er["source_id"], {})[er["target_id"]] = th
+            raw_callees.setdefault(er["source_id"], set()).add(er["target_id"])
+        callees_by_caller: dict[str, dict[str, str]] = {}
+        for tid, owned in owned_by_target.items():
+            cmap: dict[str, str] = {}
+            for src in owned:
+                for dst in raw_callees.get(src, ()):
+                    if dst not in owned:
+                        th = node_hashes.get(dst)
+                        if th:
+                            cmap[dst] = th
+            callees_by_caller[tid] = cmap
     finally:
         store.close()
 
@@ -243,7 +274,7 @@ def _base_changed_symbols(
     )
     diff_target = mb_res.stdout.strip() if mb_res.returncode == 0 and mb_res.stdout.strip() else base_ref
     diff_res = subprocess.run(
-        ["git", "diff", "--name-only", "-z", diff_target],
+        ["git", "diff", "--no-renames", "--name-only", "-z", diff_target],
         cwd=repo_root,
         capture_output=True,
         text=True,
@@ -335,6 +366,9 @@ def check_docs(
 
         caller_to_changed_callees: dict[str, list[str]] = {}
         if changed_targets:
+            anchor_targets = {a.target_id for a in anchors}
+            owned_by_target = _owned_descendants(active_store, anchor_targets)
+            raw_changed_by_src: dict[str, set[str]] = {}
             clist = sorted(changed_targets)
             for i in range(0, len(clist), 400):
                 chunk = clist[i : i + 400]
@@ -349,7 +383,15 @@ def check_docs(
                     """,
                     chunk,
                 ).fetchall():
-                    caller_to_changed_callees.setdefault(er["source_id"], []).append(er["target_id"])
+                    raw_changed_by_src.setdefault(er["source_id"], set()).add(er["target_id"])
+            for tid, owned in owned_by_target.items():
+                hits: list[str] = []
+                for src in owned:
+                    for dst in raw_changed_by_src.get(src, ()):
+                        if dst not in owned:
+                            hits.append(dst)
+                if hits:
+                    caller_to_changed_callees[tid] = hits
     finally:
         if own_store:
             active_store.close()

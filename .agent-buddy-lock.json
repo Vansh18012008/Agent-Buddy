@@ -4,14 +4,15 @@
     "AGENTS.md::sym:agent_buddy/docs_guard.py:check_docs": {
       "doc_path": "AGENTS.md",
       "target_id": "sym:agent_buddy/docs_guard.py:check_docs",
-      "ast_hash": "4aaa21f4190cb218984eb5461f07b3d259e59356b6098abc3962f4fcc33f8b53",
+      "ast_hash": "248801388f63f7e2d7ff15ddcfe40356aab5c157278bb4e29dac64a1aad03ec1",
       "callee_hashes": {
         "sym:agent_buddy/config.py:AgentBuddyConfig.resolve_db_path": "79e8847d6751e40345e04531295e5b0ff0ab1e46888800b1e89cfb8f5b85203f",
         "sym:agent_buddy/config.py:load_config": "697b8f80c47a8d0d2e7e3e3c4ae0e3c39930710a343d529c1827f8d15069ae5b",
         "sym:agent_buddy/docs_guard.py:DocCheckReport": "18bd47048416e664ed2704ddf164ea1aaf0af9823ed128792f6807448b08d1b5",
         "sym:agent_buddy/docs_guard.py:DocFinding": "fd0eb32006be1f8b3ca894701b6f69b134b083f9e962b2ac73f33e1d6c861e6f",
-        "sym:agent_buddy/docs_guard.py:_base_changed_symbols": "231eb815680d2f677695d189d542f57b89a09c8f1af9fea3a284c8e4e94651c1",
+        "sym:agent_buddy/docs_guard.py:_base_changed_symbols": "b54a692745e2d334820e431a824d4cc9bf7907522362b0d84870310a3c71da65",
         "sym:agent_buddy/docs_guard.py:_load_lockfile": "ab21aed7395548cd7c6c254917e95c0c3ce21d9b222ed84792aa1f8fcf6f1080",
+        "sym:agent_buddy/docs_guard.py:_owned_descendants": "6822d7c0a6e789ccce0df07f29920f04c42a24c4cb32bd1cc4a907788d8ac7b4",
         "sym:agent_buddy/docs_guard.py:_resolve_target_hash": "12920c0b87f2d72439e48f989b4408a08218cedff9e600a031252bcc8d48a51d",
         "sym:agent_buddy/docs_guard.py:parse_doc_anchors": "301c717350ec1082f1c5f51d58bef3cd37731c88b680efd6ebc1dec38abd96e5",
         "sym:agent_buddy/indexer.py:CodeIndexer": "ef29476db530ccdbb223951b93474adb1fc9e301d62a815fccd0953522e9afc0",
@@ -19,35 +20,71 @@
         "sym:agent_buddy/store.py:GraphStore": "dfab102f48de7ef6e1a6d517c17ad1c36e6f24586c399c9112be26c88f96cb5d",
         "sym:agent_buddy/store.py:GraphStore.close": "2a0c38299268fd7cb8e6b621832e299347b85487ff661a2a39c127e89c95e18f"
       },
-      "locked_at_commit": "269e0064a59e14d24b164921125953d248afdeb7"
+      "locked_at_commit": "ebe6d6244d80f8d12f4a1b1e3deb6c179dc8a35a"
     },
     "AGENTS.md::sym:agent_buddy/indexer.py:CodeIndexer": {
       "doc_path": "AGENTS.md",
       "target_id": "sym:agent_buddy/indexer.py:CodeIndexer",
       "ast_hash": "ef29476db530ccdbb223951b93474adb1fc9e301d62a815fccd0953522e9afc0",
-      "callee_hashes": {},
-      "locked_at_commit": "269e0064a59e14d24b164921125953d248afdeb7"
+      "callee_hashes": {
+        "sym:agent_buddy/indexer.py:IndexReport": "15f5f19bcce0521a3d043c42be29cb6c27685859e5252152de072ec7fb19b40a",
+        "sym:agent_buddy/models.py:EdgeRecord": "67ebac2ab02e9190d112d7ff51a88b0fa6f5540330e6ac27a5a535ca3ce56e84",
+        "sym:agent_buddy/models.py:file_node_id": "60a7dbaa8f6836ec2287d8fd2134b3a4c313e2f46779c812a98c6a54ea9da1ea",
+        "sym:agent_buddy/models.py:sha256_bytes": "e1f5928c929cef2c74788f068ae7f26c38fe62047947d6303ba1868af5e2b834",
+        "sym:agent_buddy/notes.py:NoteManager": "212be965c2f7bb8252fc7a1a5cefb0110a892383954fb0e3fa063ca014d6bb88",
+        "sym:agent_buddy/notes.py:NoteManager.reconcile_freshness": "04e03dbf833a5e981aca9c1b5ac29069494b5435af1429cf3c1f7d3fe08104e6",
+        "sym:agent_buddy/plugins/base.py:LanguagePlugin.parse_file": "627b916e4129871cf541eea941c519c7e8bf2683378d91f4ee804776cf70f7fb",
+        "sym:agent_buddy/plugins/go_plugin.py:GoPlugin": "79ff7f32afad9943736d2fcf80fc376f89674123bbabfef85c690a8671273306",
+        "sym:agent_buddy/plugins/jsts_plugin.py:JavaScriptTypeScriptPlugin": "5231700fa78045dc2cd5a54ba1a38970170a7ff486262d023b6f93e0b39aa30d",
+        "sym:agent_buddy/plugins/python_plugin.py:PythonPlugin": "15f80a756cdd9cc6f1ecd7ab3f12c5541f71789564278bbb02a8cc69cf55a544",
+        "sym:agent_buddy/store.py:GraphStore": "dfab102f48de7ef6e1a6d517c17ad1c36e6f24586c399c9112be26c88f96cb5d",
+        "sym:agent_buddy/store.py:GraphStore.clear_derived_edges": "90f397631f888ab517dc59825648c788bbd36294a76aded5d1822f1f510fe2f2",
+        "sym:agent_buddy/store.py:GraphStore.clear_derived_edges_for_files": "d07b215db8b940564e0706ff6522329d96d1dcdbfa5a201248d090d6c9840e75",
+        "sym:agent_buddy/store.py:GraphStore.close": "2a0c38299268fd7cb8e6b621832e299347b85487ff661a2a39c127e89c95e18f",
+        "sym:agent_buddy/store.py:GraphStore.commit": "7b6044813464ab7f91c09b83464a0de429a3d6fd17ca66d2216270b6983d7eca",
+        "sym:agent_buddy/store.py:GraphStore.delete_file_records": "9b1267d6595aeef7513cb21d8241ae67128d75e4f631bcf95f4634244655a1a1",
+        "sym:agent_buddy/store.py:GraphStore.get_all_nodes_for_linking": "bc105d56a64456d9c180780d500ee72146e6bdd129f8b0bc43653eb66a47a9e6",
+        "sym:agent_buddy/store.py:GraphStore.get_file_hashes": "85bf5b5b5b779b8c060dd3ca9fde1d8c4993eac5b5f6add5643876a862f6cc87",
+        "sym:agent_buddy/store.py:GraphStore.get_file_stats": "09a1c1967455ed19629a3b7d5e975c3ebf83da248c4123084e4b630460656fdf",
+        "sym:agent_buddy/store.py:GraphStore.insert_edges": "5126a6c15eb7640f5ecfb262ff36b429d99d11924edf16c4a708f9fe355775ff",
+        "sym:agent_buddy/store.py:GraphStore.upsert_parsed_file": "4dd14b9e48db9846e94608fca1fae72b68a9c8b6577bcb544ee648886cb4a567"
+      },
+      "locked_at_commit": "ebe6d6244d80f8d12f4a1b1e3deb6c179dc8a35a"
     },
     "AGENTS.md::sym:agent_buddy/notes.py:NoteManager": {
       "doc_path": "AGENTS.md",
       "target_id": "sym:agent_buddy/notes.py:NoteManager",
       "ast_hash": "212be965c2f7bb8252fc7a1a5cefb0110a892383954fb0e3fa063ca014d6bb88",
-      "callee_hashes": {},
-      "locked_at_commit": "269e0064a59e14d24b164921125953d248afdeb7"
+      "callee_hashes": {
+        "sym:agent_buddy/models.py:DecisionRecord": "45cea36a0e300e6eeabe02dad0c0d4744a8034f3c5a92a80f204ec86304c5974",
+        "sym:agent_buddy/models.py:NoteRecord": "131824056684848161db857168af4412d276cdc7e8036dbff17649a978d523bf",
+        "sym:agent_buddy/notes.py:_row_to_decision": "538424d299ee654f52fbd6346fe30860b224f2e536f6023ca0a203aa7c7b0b08",
+        "sym:agent_buddy/notes.py:_row_to_note": "f359ecd89e03d7872b74f4e6ac5f021e04318ef1a16781bf434f48595197be4a",
+        "sym:agent_buddy/store.py:GraphStore.commit": "7b6044813464ab7f91c09b83464a0de429a3d6fd17ca66d2216270b6983d7eca"
+      },
+      "locked_at_commit": "ebe6d6244d80f8d12f4a1b1e3deb6c179dc8a35a"
     },
     "AGENTS.md::sym:agent_buddy/retrieval.py:ContextRetriever": {
       "doc_path": "AGENTS.md",
       "target_id": "sym:agent_buddy/retrieval.py:ContextRetriever",
       "ast_hash": "79607b8377476a13bc9efa53769d8f73d8b6c8943ffd55cefa41c3125985d835",
-      "callee_hashes": {},
-      "locked_at_commit": "269e0064a59e14d24b164921125953d248afdeb7"
+      "callee_hashes": {
+        "sym:agent_buddy/notes.py:NoteManager": "212be965c2f7bb8252fc7a1a5cefb0110a892383954fb0e3fa063ca014d6bb88",
+        "sym:agent_buddy/retrieval.py:approx_tokens": "71db599b6fa4827c1ed45e7f4568058c83ab2a491da71b49c5066493d41638b9",
+        "sym:agent_buddy/retrieval.py:personalized_pagerank": "3d40291566f1fbf6f9d2d826f2d824141b625fd758688d868b21088f61cdd6a1",
+        "sym:agent_buddy/retrieval.py:tokenize_query": "2d0b06845340f79620cc6a62172ab710d0e3c44ea032df120c9fae2d0eb6ad33"
+      },
+      "locked_at_commit": "ebe6d6244d80f8d12f4a1b1e3deb6c179dc8a35a"
     },
     "AGENTS.md::sym:agent_buddy/store.py:GraphStore": {
       "doc_path": "AGENTS.md",
       "target_id": "sym:agent_buddy/store.py:GraphStore",
       "ast_hash": "dfab102f48de7ef6e1a6d517c17ad1c36e6f24586c399c9112be26c88f96cb5d",
-      "callee_hashes": {},
-      "locked_at_commit": "269e0064a59e14d24b164921125953d248afdeb7"
+      "callee_hashes": {
+        "sym:agent_buddy/models.py:file_node_id": "60a7dbaa8f6836ec2287d8fd2134b3a4c313e2f46779c812a98c6a54ea9da1ea",
+        "sym:agent_buddy/store.py:_fts_field": "cc424fd2967608aa3c2a0b32d0c0c0d41628bcb5593efb04dbfe7e96a8565abc"
+      },
+      "locked_at_commit": "ebe6d6244d80f8d12f4a1b1e3deb6c179dc8a35a"
     }
   }
 }

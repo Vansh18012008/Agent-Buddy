@@ -151,6 +151,9 @@ def main(argv: list[str] | None = None) -> int:
         import subprocess
 
         repo_root = args.repo.resolve()
+        if not repo_root.is_dir():
+            print(f"Repository directory not found: {repo_root}", file=sys.stderr)
+            return 2
         gp = subprocess.run(
             ["git", "rev-parse", "--git-path", "hooks/pre-push"],
             cwd=repo_root,

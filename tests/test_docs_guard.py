@@ -204,3 +204,46 @@ def test_callee_hashes_in_lockfile_and_fenced_doc_suggest(tmp_path: Path) -> Non
     # doc-sync clears the check warning
     doc_sync(repo)
     assert check_docs(repo).counts["fresh"] == 1
+
+
+def test_class_anchor_callee_hashes_inline_triple_backticks_and_small_repo_mcp(tmp_path: Path) -> None:
+    import asyncio
+    from agent_buddy.cli import main as cli_main
+    from agent_buddy.mcp_server import create_mcp_server
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    lib = repo / "lib.py"
+    lib.write_text("def ext_helper():\n    return 1\n", encoding="utf-8")
+    svc = repo / "svc.py"
+    svc.write_text(
+        "from lib import ext_helper\n\n"
+        "class Service:\n"
+        "    def _internal(self):\n        return 2\n"
+        "    def run(self):\n        return self._internal() + ext_helper()\n",
+        encoding="utf-8",
+    )
+    (repo / "AGENTS.md").write_text(
+        "```inline_triple_backtick``` example at start of line\n"
+        "<!-- agent-buddy: sym:svc.py:Service -->\n"
+        "`Service` coordinates `ext_helper`.\n",
+        encoding="utf-8",
+    )
+    _init_git_repo(repo)
+    subprocess.run(["git", "add", "."], cwd=repo, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=repo, check=True)
+
+    doc_sync(repo)
+    lock_data = json.loads((repo / ".agent-buddy-lock.json").read_text(encoding="utf-8"))
+    ch = lock_data["anchors"]["AGENTS.md::sym:svc.py:Service"]["callee_hashes"]
+    assert "sym:lib.py:ext_helper" in ch
+    assert "sym:svc.py:Service._internal" not in ch
+
+    # Edit lib.py -> Service anchor gets CHECK; also test MCP context() on <200-file repo
+    mcp = create_mcp_server(repo)
+    lib.write_text("def ext_helper():\n    return 42\n", encoding="utf-8")
+    res_ctx = asyncio.run(mcp.call_tool("context", {"task": "Service", "auto_reindex": True}))
+    assert "doc_warnings" in str(res_ctx) and "check" in str(res_ctx)
+
+    # install-hook on missing directory returns 2 cleanly
+    assert cli_main(["install-hook", str(tmp_path / "missing_dir")]) == 2
