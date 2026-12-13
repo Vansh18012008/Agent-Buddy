@@ -27,14 +27,29 @@ def create_mcp_server(repo_root: Path, db_path: Path | None = None) -> FastMCP:
     mcp = FastMCP("agent-buddy")
 
     @mcp.tool()
-    def context(task: str, budget: int | None = None, auto_reindex: bool = True) -> dict[str, Any]:
-        """Return budget-limited task context (signatures, fresh/flagged notes, tests, edit-site code)."""
+    def context(
+        task: str,
+        budget: int | None = None,
+        auto_reindex: bool = True,
+        force: bool = False,
+    ) -> dict[str, Any]:
+        """Return budget-limited task context (or bypass guidance on small cold-start repos)."""
         if auto_reindex:
             indexer.index(root, resolved_db, full=False)
         store = GraphStore(resolved_db, repo_id=root.name)
         try:
+            retriever = ContextRetriever(store, root)
+            if not force:
+                bypass, reason = retriever.should_bypass(cfg.min_files_for_graph)
+                if bypass:
+                    return {
+                        "task": task,
+                        "bypassed": True,
+                        "reason": reason,
+                        "fallback_guidance": reason,
+                    }
             eff_budget = budget if budget is not None else cfg.context_budget
-            return ContextRetriever(store, root).get_context(task=task, budget=eff_budget)
+            return retriever.get_context(task=task, budget=eff_budget)
         finally:
             store.close()
 

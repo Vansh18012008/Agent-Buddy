@@ -99,6 +99,25 @@ class ContextRetriever:
         self.repo_root = repo_root.resolve()
         self.notes = NoteManager(store)
 
+    def should_bypass(self, min_files_for_graph: int = 200) -> tuple[bool, str]:
+        """Return (True, reason) when repo is small and has no saved notes/decisions."""
+        if min_files_for_graph <= 0:
+            return False, ""
+        files_count = self.store.conn.execute("SELECT COUNT(*) FROM files").fetchone()[0]
+        if files_count >= min_files_for_graph:
+            return False, ""
+        notes_count = self.store.conn.execute(
+            "SELECT COUNT(*) FROM notes WHERE status != 'superseded'"
+        ).fetchone()[0]
+        decs_count = self.store.conn.execute("SELECT COUNT(*) FROM decisions").fetchone()[0]
+        if notes_count == 0 and decs_count == 0:
+            return (
+                True,
+                f"Repository has {files_count} files (<{min_files_for_graph}) and 0 saved notes/decisions; "
+                "use ordinary file search (grep/read_file) directly.",
+            )
+        return False, ""
+
     def get_context(self, task: str, budget: int = 4000) -> dict[str, Any]:
         budget = max(100, int(budget))
         tokens = tokenize_query(task)
@@ -219,10 +238,10 @@ class ContextRetriever:
             return True
 
         # Tier 1: Signatures, fresh notes, flagged notes, and constraining decisions
-        # Cap Tier 1 to ~55% of budget (and top 30 symbols) so related_tests & edit-site code_snippets fit
-        tier1_limit = max(60, int(budget * 0.55))
+        # Cap Tier 1 to ~50% of budget (and top 15 symbols) so tests & edit-site code fit compactly
+        tier1_limit = max(60, int(budget * 0.50))
         for score, sym in ranked_symbols:
-            if len(signatures) >= 30 or used_tokens >= tier1_limit:
+            if len(signatures) >= 15 or used_tokens >= tier1_limit:
                 omitted.append({"kind": "signature", "id": sym["id"], "qualified_name": sym["qualified_name"]})
                 continue
             sig_text = f"{sym['file_path']}:{sym['start_line']}-{sym['end_line']} {sym['qualified_name']} :: {sym['signature'] or sym['name']}"
@@ -278,8 +297,8 @@ class ContextRetriever:
                     else:
                         omitted.append({"kind": "note", "id": nt["id"], "status": nt["status"]})
 
-        # Tier 2: Related tests
-        for score, tst in ranked_tests[:10]:
+        # Tier 2: Related tests (top 5)
+        for score, tst in ranked_tests[:5]:
             t_text = f"{tst['file_path']}:{tst['start_line']} {tst['qualified_name']}"
             if try_add(approx_tokens(t_text)):
                 related_tests.append(
@@ -294,9 +313,9 @@ class ContextRetriever:
             else:
                 omitted.append({"kind": "test", "id": tst["id"]})
 
-        # Tier 3: Full source only for top likely edit sites (up to 3) within remaining budget
-        for _, sym in ranked_symbols[:5]:
-            if len(code_snippets) >= 3:
+        # Tier 3: Full source only for top likely edit sites (up to 2) within remaining budget
+        for _, sym in ranked_symbols[:4]:
+            if len(code_snippets) >= 2:
                 break
             src_file = self.repo_root / sym["file_path"]
             if not src_file.is_file() or sym["start_line"] is None or sym["end_line"] is None:

@@ -79,8 +79,12 @@ def test_mcp_full_cycle_context_save_edit_and_refresh(tmp_path: Path) -> None:
 
     async def _run_cycle() -> None:
         async with create_connected_server_and_client_session(mcp._mcp_server) as session:
-            # 1. Initial context
-            res1 = await session.call_tool("context", {"task": "compute_total", "budget": 4000})
+            # 1. Small cold-start repo bypasses by default; force=True returns full context
+            bypass_res = await session.call_tool("context", {"task": "compute_total", "budget": 4000})
+            bypass_data = json.loads(bypass_res.content[0].text)
+            assert bypass_data["bypassed"] is True
+
+            res1 = await session.call_tool("context", {"task": "compute_total", "budget": 4000, "force": True})
             data1 = json.loads(res1.content[0].text)
             target_id = next(
                 s["id"] for s in data1["signatures"] if s["qualified_name"] == "compute_total"

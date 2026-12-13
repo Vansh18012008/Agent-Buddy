@@ -16,6 +16,7 @@ class AgentBuddyConfig:
     db_path: str = ".agent-buddy/graph.sqlite"
     context_budget: int = 4000
     max_workers: int = 1
+    min_files_for_graph: int = 200
 
     def resolve_db_path(self, repo_root: Path, override: Path | None = None) -> Path:
         if override is not None:
@@ -41,9 +42,11 @@ def load_config(repo_root: Path) -> AgentBuddyConfig:
     db_path = str(section.get("db_path", ".agent-buddy/graph.sqlite"))
     budget = max(100, int(section.get("context_budget", 4000)))
     max_workers = max(1, int(section.get("max_workers", 1)))
+    min_files = max(0, int(section.get("min_files_for_graph", 200)))
     return AgentBuddyConfig(
         exclude_dirs=excludes,
         db_path=db_path,
         context_budget=budget,
         max_workers=max_workers,
+        min_files_for_graph=min_files,
     )
