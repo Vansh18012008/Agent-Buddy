@@ -308,18 +308,36 @@ class AsyncTaskScheduler:
         outcomes: list[TaskRunOutcome] = []
 
         while True:
-            # Reclaim expired leases, cancel their in-flight futures, and re-queue or fail
+            # Reclaim expired leases, preserve already-done outcomes, or cancel hung futures
             for expired_tid in self.leases.reclaim_expired():
+                already_completed = False
                 for fut, (ftask, fowner) in list(active_futures.items()):
                     if ftask.id == expired_tid:
                         active_futures.pop(fut)
-                        fut.cancel()
-                        try:
-                            await fut
-                        except (asyncio.CancelledError, Exception):
-                            pass
                         idle_workers.append(fowner)
+                        if fut.done() and not fut.cancelled():
+                            try:
+                                outcomes.append(fut.result())
+                            except Exception as exc:
+                                ftask.status = TaskStatus.FAILED
+                                outcomes.append(
+                                    TaskRunOutcome(
+                                        task_id=ftask.id,
+                                        status=TaskStatus.FAILED,
+                                        owner=fowner,
+                                        elapsed_seconds=0.0,
+                                        total_tokens=0,
+                                        tests_passed=None,
+                                        merge_conflict=False,
+                                        error=str(exc),
+                                    )
+                                )
+                            already_completed = True
+                        else:
+                            fut.cancel()
                         break
+                if already_completed:
+                    continue
                 et = by_id.get(expired_tid)
                 if et and et.status == TaskStatus.RUNNING:
                     if et.retries < et.max_retries:
@@ -394,8 +412,15 @@ class AsyncTaskScheduler:
             if not active_futures:
                 break
 
+            now_m = time.monotonic()
+            soonest = min(
+                (max(0.05, l.expires_at - now_m) for l in self.leases._leases.values()),
+                default=self.lease_ttl_seconds,
+            )
             done, _ = await asyncio.wait(
-                active_futures.keys(), return_when=asyncio.FIRST_COMPLETED
+                active_futures.keys(),
+                timeout=min(0.5, soonest),
+                return_when=asyncio.FIRST_COMPLETED,
             )
             for fut in done:
                 task, owner = active_futures.pop(fut)
@@ -434,10 +459,11 @@ class AsyncTaskScheduler:
         t0 = time.monotonic()
         wt_root = (self.repo_root / ".agent-buddy" / "worktrees").resolve()
         wt_root.mkdir(parents=True, exist_ok=True)
-        wt_path = (wt_root / task.id).resolve()
+        wt_attempt_id = f"{task.id}-r{task.retries}"
+        wt_path = (wt_root / wt_attempt_id).resolve()
         if not wt_path.is_relative_to(wt_root) or wt_path == wt_root:
             raise ValueError(f"Worktree path escapes worktree root: {wt_path}")
-        branch = f"agent-buddy/{task.id}"
+        branch = f"agent-buddy/{wt_attempt_id}"
 
         if wt_path.exists():
             _run_git(["worktree", "remove", "--force", str(wt_path)], cwd=self.repo_root)

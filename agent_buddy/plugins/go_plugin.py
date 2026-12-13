@@ -210,9 +210,7 @@ class GoPlugin(LanguagePlugin):
                                 target_raw=raw,
                             )
                         )
-                    if fn_node.type not in {"identifier", "selector_expression"} or any(
-                        ch.type == "call_expression" for ch in fn_node.children
-                    ):
+                    if fn_node.type != "identifier":
                         self._walk(fn_node, source, rel_path, is_test_file, current_owner_id, result)
                 if args_node is not None:
                     self._walk(args_node, source, rel_path, is_test_file, current_owner_id, result)

@@ -155,6 +155,16 @@ class JavaScriptTypeScriptPlugin(LanguagePlugin):
                 qname = ".".join(new_scope)
                 start_line = child.start_point[0] + 1
                 end_line = child.end_point[0] + 1
+                bases: list[str] = []
+                for sub in child.children:
+                    if sub.type == "class_heritage":
+                        for hc in sub.named_children:
+                            if hc.type == "extends_clause":
+                                for ec in hc.named_children:
+                                    if ec.type in {"identifier", "type_identifier", "member_expression"}:
+                                        bases.append(_node_text(ec, source))
+                            elif hc.type in {"identifier", "type_identifier", "member_expression"}:
+                                bases.append(_node_text(hc, source))
                 self._occ[f"sym:{qname}"] = self._occ.get(f"sym:{qname}", 0) + 1
                 sym_id = symbol_node_id(rel_path, qname, self._occ[f"sym:{qname}"])
                 result.symbols.append(
@@ -169,23 +179,25 @@ class JavaScriptTypeScriptPlugin(LanguagePlugin):
                         end_line=end_line,
                         content_hash=_normalized_ast_hash(child, source),
                         parent_node_id=current_owner_id,
+                        bases=tuple(bases),
                     )
                 )
                 body = child.child_by_field_name("body")
                 if body is not None:
                     self._walk(body, source, rel_path, is_test_file, new_scope, sym_id, result)
 
-            elif child.type in {"function_declaration", "generator_function_declaration", "method_definition", "function_expression"}:
+            elif child.type in {"function_declaration", "generator_function_declaration", "method_definition"} or (
+                child.type in {"function_expression", "arrow_function"}
+                and child.parent is not None
+                and child.parent.type == "export_statement"
+            ):
                 name_node = child.child_by_field_name("name")
                 if name_node is None:
                     if child.parent is not None and child.parent.type == "export_statement":
                         name = "default"
                     else:
+                        self._walk(child, source, rel_path, is_test_file, scope_names, current_owner_id, result)
                         continue
-                elif child.type == "function_expression" and (
-                    child.parent is None or child.parent.type != "export_statement"
-                ):
-                    continue
                 else:
                     name = _node_text(name_node, source)
                 new_scope = [*scope_names, name]
@@ -345,6 +357,7 @@ class JavaScriptTypeScriptPlugin(LanguagePlugin):
         spec = _strip_quotes(_node_text(src_node, source))
         line = node.start_point[0] + 1
         names: list[str] = []
+        aliases: list[tuple[str, str]] = []
         for child in node.named_children:
             if child.type == "import_clause":
                 for sub in child.named_children:
@@ -354,8 +367,12 @@ class JavaScriptTypeScriptPlugin(LanguagePlugin):
                         for spec_node in sub.named_children:
                             if spec_node.type == "import_specifier":
                                 nm = spec_node.child_by_field_name("name")
+                                al = spec_node.child_by_field_name("alias")
                                 if nm is not None:
-                                    names.append(_node_text(nm, source))
+                                    nm_str = _node_text(nm, source)
+                                    names.append(nm_str)
+                                    if al is not None:
+                                        aliases.append((_node_text(al, source), nm_str))
         result.imports.append(
             ImportRef(
                 source_file=rel_path,
@@ -363,6 +380,7 @@ class JavaScriptTypeScriptPlugin(LanguagePlugin):
                 imported_names=tuple(names),
                 is_relative=spec.startswith("."),
                 line=line,
+                aliases=tuple(aliases),
             )
         )
 
@@ -413,7 +431,7 @@ class JavaScriptTypeScriptPlugin(LanguagePlugin):
                     self._walk(arg, source, rel_path, is_test_file, new_scope, owner_for_body, result)
                 return
 
-        if base_callee == "require" and args_node is not None:
+        if callee_raw == "require" and args_node is not None:
             named_args = [c for c in args_node.named_children]
             if named_args and named_args[0].type in {"string", "template_string"}:
                 spec = _strip_quotes(_node_text(named_args[0], source))

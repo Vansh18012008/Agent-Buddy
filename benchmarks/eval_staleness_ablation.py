@@ -24,31 +24,6 @@ from agent_buddy.models import NoteStatus
 from agent_buddy.notes import NoteManager
 from agent_buddy.store import GraphStore
 
-_PY_LANG = tree_sitter.Language(tree_sitter_python.language())
-_PY_PARSER = tree_sitter.Parser(_PY_LANG)
-
-
-def ast_normalized_hash(src: str) -> str:
-    """Tree-sitter AST token hash ignoring comments and formatting whitespace."""
-    b = src.encode("utf-8")
-    tree = _PY_PARSER.parse(b)
-    tokens: list[str] = []
-
-    def _visit(node: tree_sitter.Node) -> None:
-        if node.type == "comment":
-            return
-        if not node.children:
-            txt = b[node.start_byte : node.end_byte].decode("utf-8", errors="replace").strip()
-            if txt:
-                tokens.append(f"{node.type}:{txt}")
-            return
-        for ch in node.children:
-            _visit(ch)
-
-    _visit(tree.root_node)
-    return hashlib.sha256("\n".join(tokens).encode("utf-8")).hexdigest()
-
-
 def normalized_code_hash(src: str) -> str:
     """Whitespace- and comment-insensitive hash for Python snippets."""
     lines = []

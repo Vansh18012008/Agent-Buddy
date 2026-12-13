@@ -105,6 +105,8 @@ def build_graph_payload(db_path: Path) -> dict[str, Any]:
 def create_viewer_server(db_path: Path, host: str = "127.0.0.1", port: int = 8765) -> ThreadingHTTPServer:
     """Create a ThreadingHTTPServer serving the interactive graph viewer."""
     resolved = db_path.resolve()
+    if not resolved.exists():
+        raise FileNotFoundError(f"Graph database not found: {resolved}")
 
     class _Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:  # noqa: N802

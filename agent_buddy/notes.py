@@ -322,12 +322,11 @@ class NoteManager:
         """
         conn = self.store.conn
         now = time.time()
-        node_hashes = {
-            r["id"]: r["content_hash"]
-            for r in conn.execute(
-                "SELECT id, content_hash FROM nodes WHERE kind IN ('File', 'Symbol')"
-            ).fetchall()
-        }
+        node_rows = conn.execute(
+            "SELECT id, content_hash, file_path FROM nodes WHERE kind IN ('File', 'Symbol')"
+        ).fetchall()
+        node_hashes = {r["id"]: r["content_hash"] for r in node_rows}
+        node_files = {r["id"]: r["file_path"] for r in node_rows}
 
         changed_or_deleted: set[str] = set(extra_changed_targets or ())
         counts = {"stale": 0, "deleted_target": 0, "check": 0}
@@ -358,19 +357,24 @@ class NoteManager:
         for row in notes:
             tid = row["target_id"]
             if tid not in node_hashes:
-                new_tid = _pick_move_target(tid, by_hash.get(row["target_hash"], []))
+                new_tid = (
+                    _pick_move_target(tid, by_hash.get(row["target_hash"], []))
+                    if row["status"] != NoteStatus.DELETED_TARGET.value
+                    else None
+                )
                 if new_tid is not None:
+                    new_fp = node_files.get(new_tid, "")
                     conn.execute(
                         "UPDATE notes SET target_id = ?, status = ?, updated_at = ? WHERE id = ?",
                         (new_tid, NoteStatus.FRESH.value, now, row["id"]),
                     )
                     conn.execute(
-                        "UPDATE nodes SET extra_json = ? WHERE id = ?",
-                        (json.dumps({"target_id": new_tid, "status": NoteStatus.FRESH.value}), row["id"]),
+                        "UPDATE nodes SET file_path = ?, extra_json = ? WHERE id = ?",
+                        (new_fp, json.dumps({"target_id": new_tid, "status": NoteStatus.FRESH.value}), row["id"]),
                     )
                     conn.execute(
-                        "UPDATE edges SET target_id = ?, target_raw = ? WHERE source_id = ? AND kind = 'describes'",
-                        (new_tid, new_tid, row["id"]),
+                        "UPDATE edges SET target_id = ?, target_raw = ?, file_path = ? WHERE source_id = ? AND kind = 'describes'",
+                        (new_tid, new_tid, new_fp, row["id"]),
                     )
                     continue
                 if row["status"] != NoteStatus.DELETED_TARGET.value:
@@ -411,19 +415,24 @@ class NoteManager:
         for row in decisions:
             tid = row["target_id"]
             if tid not in node_hashes:
-                new_tid = _pick_move_target(tid, by_hash.get(row["target_hash"], []))
+                new_tid = (
+                    _pick_move_target(tid, by_hash.get(row["target_hash"], []))
+                    if row["status"] != NoteStatus.DELETED_TARGET.value
+                    else None
+                )
                 if new_tid is not None:
+                    new_fp = node_files.get(new_tid, "")
                     conn.execute(
                         "UPDATE decisions SET target_id = ?, status = ?, updated_at = ? WHERE id = ?",
                         (new_tid, NoteStatus.FRESH.value, now, row["id"]),
                     )
                     conn.execute(
-                        "UPDATE nodes SET extra_json = ? WHERE id = ?",
-                        (json.dumps({"target_id": new_tid, "status": NoteStatus.FRESH.value}), row["id"]),
+                        "UPDATE nodes SET file_path = ?, extra_json = ? WHERE id = ?",
+                        (new_fp, json.dumps({"target_id": new_tid, "status": NoteStatus.FRESH.value}), row["id"]),
                     )
                     conn.execute(
-                        "UPDATE edges SET target_id = ?, target_raw = ? WHERE source_id = ? AND kind = 'constrains'",
-                        (new_tid, new_tid, row["id"]),
+                        "UPDATE edges SET target_id = ?, target_raw = ?, file_path = ? WHERE source_id = ? AND kind = 'constrains'",
+                        (new_tid, new_tid, new_fp, row["id"]),
                     )
                     continue
                 if row["status"] != NoteStatus.DELETED_TARGET.value:

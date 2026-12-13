@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import atexit
+import threading
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from mcp.server.fastmcp import FastMCP
 
@@ -25,7 +27,9 @@ def create_mcp_server(repo_root: Path, db_path: Path | None = None) -> FastMCP:
     if not resolved_db.exists():
         indexer.index(root, resolved_db, full=True)
 
-    shared_store = GraphStore(resolved_db, repo_id=root.name)
+    shared_store = GraphStore(resolved_db, repo_id=root.name, check_same_thread=False)
+    store_lock = threading.Lock()
+    atexit.register(shared_store.close)
 
     mcp = FastMCP(
         "agent-buddy",
@@ -45,20 +49,21 @@ def create_mcp_server(repo_root: Path, db_path: Path | None = None) -> FastMCP:
         force: bool = False,
     ) -> dict[str, Any]:
         """Return budget-limited task context (or bypass guidance on small cold-start repos)."""
-        retriever = ContextRetriever(shared_store, root)
-        if not force:
-            bypass, reason = retriever.should_bypass(cfg.min_files_for_graph)
-            if bypass:
-                return {
-                    "task": task,
-                    "bypassed": True,
-                    "reason": reason,
-                    "fallback_guidance": reason,
-                }
-        if auto_reindex:
-            indexer.index(root, resolved_db, full=False)
-        eff_budget = budget if budget is not None else cfg.context_budget
-        return retriever.get_context(task=task, budget=eff_budget)
+        with store_lock:
+            retriever = ContextRetriever(shared_store, root)
+            if not force:
+                bypass, reason = retriever.should_bypass(cfg.min_files_for_graph)
+                if bypass:
+                    return {
+                        "task": task,
+                        "bypassed": True,
+                        "reason": reason,
+                        "fallback_guidance": reason,
+                    }
+            if auto_reindex:
+                indexer.index(root, resolved_db, full=False)
+            eff_budget = budget if budget is not None else cfg.context_budget
+            return retriever.get_context(task=task, budget=eff_budget)
 
     @mcp.tool()
     def save_note(
@@ -68,10 +73,11 @@ def create_mcp_server(repo_root: Path, db_path: Path | None = None) -> FastMCP:
         session_id: str | None = None,
     ) -> dict[str, Any]:
         """Save a fresh note linked to a File or Symbol node."""
-        rec = NoteManager(shared_store).save_note(
-            target_id, text, agent_name=agent_name, session_id=session_id
-        )
-        return {**rec.__dict__, "status": rec.status.value}
+        with store_lock:
+            rec = NoteManager(shared_store).save_note(
+                target_id, text, agent_name=agent_name, session_id=session_id
+            )
+            return {**rec.__dict__, "status": rec.status.value}
 
     @mcp.tool()
     def save_decision(
@@ -82,41 +88,46 @@ def create_mcp_server(repo_root: Path, db_path: Path | None = None) -> FastMCP:
         session_id: str | None = None,
     ) -> dict[str, Any]:
         """Save a constraining Decision record linked to a File or Symbol node."""
-        rec = NoteManager(shared_store).save_decision(
-            target_id, choice, rationale, agent_name=agent_name, session_id=session_id
-        )
-        return {**rec.__dict__, "status": rec.status.value}
+        with store_lock:
+            rec = NoteManager(shared_store).save_decision(
+                target_id, choice, rationale, agent_name=agent_name, session_id=session_id
+            )
+            return {**rec.__dict__, "status": rec.status.value}
 
     @mcp.tool()
     def list_notes(
         target_id: str | None = None,
-        status: str | None = None,
+        status: Literal["fresh", "stale", "check", "deleted_target", "superseded"] | None = None,
         include_superseded: bool = False,
     ) -> list[dict[str, Any]]:
         """List notes with optional target_id, status, and include_superseded filters."""
         st = NoteStatus(status) if status else None
-        recs = NoteManager(shared_store).list_notes(
-            target_id=target_id, status=st, include_superseded=include_superseded
-        )
-        return [{**r.__dict__, "status": r.status.value} for r in recs]
+        with store_lock:
+            recs = NoteManager(shared_store).list_notes(
+                target_id=target_id, status=st, include_superseded=include_superseded
+            )
+            return [{**r.__dict__, "status": r.status.value} for r in recs]
 
     @mcp.tool()
     def list_decisions(target_id: str | None = None) -> list[dict[str, Any]]:
         """List constraining decisions with optional target_id filter."""
-        recs = NoteManager(shared_store).list_decisions(target_id=target_id)
-        return [{**r.__dict__, "status": r.status.value} for r in recs]
+        with store_lock:
+            recs = NoteManager(shared_store).list_decisions(target_id=target_id)
+            return [{**r.__dict__, "status": r.status.value} for r in recs]
 
     @mcp.tool()
     def delete_note(note_id: str) -> dict[str, Any]:
         """Delete a note by ID and remove its graph node/edge."""
-        deleted = NoteManager(shared_store).delete_note(note_id)
-        return {"note_id": note_id, "deleted": deleted}
+        with store_lock:
+            deleted = NoteManager(shared_store).delete_note(note_id)
+            return {"note_id": note_id, "deleted": deleted}
 
     @mcp.tool()
     def refresh_note(note_id: str, new_text: str | None = None) -> dict[str, Any]:
         """Refresh a stale or check-flagged note to the target's current hash."""
-        rec = NoteManager(shared_store).refresh_note(note_id, new_text=new_text)
-        return {**rec.__dict__, "status": rec.status.value}
+        with store_lock:
+            rec = NoteManager(shared_store).refresh_note(note_id, new_text=new_text)
+            return {**rec.__dict__, "status": rec.status.value}
 
     @mcp.tool()
     def supersede_note(
@@ -126,25 +137,29 @@ def create_mcp_server(repo_root: Path, db_path: Path | None = None) -> FastMCP:
         session_id: str | None = None,
     ) -> dict[str, Any]:
         """Supersede an existing note with a new fresh note."""
-        rec = NoteManager(shared_store).supersede_note(
-            old_note_id, new_text, agent_name=agent_name, session_id=session_id
-        )
-        return {**rec.__dict__, "status": rec.status.value}
+        with store_lock:
+            rec = NoteManager(shared_store).supersede_note(
+                old_note_id, new_text, agent_name=agent_name, session_id=session_id
+            )
+            return {**rec.__dict__, "status": rec.status.value}
 
     @mcp.tool()
     def find_symbol(query: str, limit: int = 15) -> list[dict[str, Any]]:
         """Find symbols matching query without running full context retrieval."""
-        return shared_store.find_symbols(query, limit=limit)
+        with store_lock:
+            return shared_store.find_symbols(query, limit=limit)
 
     @mcp.tool()
     def impact(symbol_or_id: str) -> dict[str, Any]:
         """Return callers, callees, and affected tests for a symbol."""
-        return ContextRetriever(shared_store, root).impact(symbol_or_id)
+        with store_lock:
+            return ContextRetriever(shared_store, root).impact(symbol_or_id)
 
     @mcp.tool()
     def tests_for(symbol_or_id: str) -> list[dict[str, Any]]:
         """Return Test nodes associated with a symbol."""
-        return ContextRetriever(shared_store, root).impact(symbol_or_id)["tests"]
+        with store_lock:
+            return ContextRetriever(shared_store, root).impact(symbol_or_id)["tests"]
 
     @mcp.tool()
     def reindex(full: bool = False) -> dict[str, Any]:

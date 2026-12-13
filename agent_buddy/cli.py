@@ -171,8 +171,12 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     is_ro = args.command in {"note-list", "decision-list"}
+    db_resolved = args.db.resolve()
+    if not db_resolved.exists():
+        print(f"Graph database not found: {db_resolved}", file=sys.stderr)
+        return 2
     try:
-        store = GraphStore(args.db.resolve(), repo_id="inspect", read_only=is_ro)
+        store = GraphStore(db_resolved, repo_id="inspect", read_only=is_ro)
     except FileNotFoundError as exc:
         print(str(exc), file=sys.stderr)
         return 2

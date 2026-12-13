@@ -326,3 +326,150 @@ def test_cli_config_adapter_viewer_and_mcp_regressions(tmp_path: Path) -> None:
     mcp = create_mcp_server(repo, db)
     tool_names = {t.name for t in asyncio.run(mcp.list_tools())}
     assert {"list_notes", "list_decisions", "delete_note"}.issubset(tool_names)
+
+    # CLI note-save on missing DB must fail cleanly without creating blank file
+    assert cli_main(["note-save", str(missing_db), "sym:a.py:f", "hi"]) == 2
+    assert not missing_db.exists()
+
+    # Viewer create_viewer_server must raise FileNotFoundError on missing DB
+    with pytest.raises(FileNotFoundError):
+        create_viewer_server(missing_db)
+
+
+def test_jsts_function_expression_callbacks_require_resolve_and_ts_heritage(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "base.ts").write_text("export class Base {\n  ping() { return 1; }\n}\n", encoding="utf-8")
+    (repo / "app.ts").write_text(
+        "import { Base as BaseAlias } from './base';\n"
+        "export class Child extends BaseAlias {\n"
+        "  use() { return this.ping(); }\n"
+        "}\n"
+        "const p = require.resolve('./base');\n"
+        "export function run(arr: number[]) {\n"
+        "  return arr.map(function(x) { return innerFn(x); });\n"
+        "}\n"
+        "function innerFn(n: number) { return n + 1; }\n"
+        "export default () => 7;\n",
+        encoding="utf-8",
+    )
+    db = tmp_path / "g.sqlite"
+    CodeIndexer().index(repo, db, full=True)
+    store = GraphStore(db, repo_id="test")
+    # Callback inside arr.map(function(x) { return innerFn(x); }) must be extracted
+    run_calls = {
+        r["target_id"]
+        for r in store.conn.execute(
+            "SELECT target_id FROM edges WHERE source_id = 'sym:app.ts:run' AND kind = 'calls'"
+        ).fetchall()
+    }
+    assert "sym:app.ts:innerFn" in run_calls
+    # require.resolve must NOT be treated as an ImportRef
+    imps = store.conn.execute("SELECT target_raw FROM edges WHERE source_id = 'file:app.ts' AND kind = 'imports'").fetchall()
+    assert len(imps) == 1
+    # TS MRO through alias Base as BaseAlias
+    use_calls = {
+        r["target_id"]
+        for r in store.conn.execute(
+            "SELECT target_id FROM edges WHERE source_id = 'sym:app.ts:Child.use' AND kind = 'calls'"
+        ).fetchall()
+    }
+    assert "sym:base.ts:Base.ping" in use_calls
+    # export default () => 7 extracted
+    assert store.conn.execute("SELECT id FROM nodes WHERE id = 'sym:app.ts:default'").fetchone() is not None
+    store.close()
+
+
+def test_retrieval_indexed_exact_250_helpers_and_2char_symbols_and_mcp_threads(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    helpers = "\n".join(f"export function parse_helper_{i}() {{ return {i}; }}" for i in range(250))
+    (repo / "many.ts").write_text(helpers + "\nexport function parse() { return 0; }\n", encoding="utf-8")
+    (repo / "short.py").write_text("def go():\n    return 1\n", encoding="utf-8")
+    db = tmp_path / "g.sqlite"
+    CodeIndexer().index(repo, db, full=True)
+
+    store = GraphStore(db, repo_id="test")
+    ctx_parse = ContextRetriever(store, repo).get_context("parse", budget=4000)
+    assert any(s["qualified_name"] == "parse" for s in ctx_parse["signatures"])
+    ctx_go = ContextRetriever(store, repo).get_context("go", budget=4000)
+    assert ctx_go["seed_count"] >= 1 and any(s["qualified_name"] == "go" for s in ctx_go["signatures"])
+    store.close()
+
+    # 0-byte DB in read_only=True must close conn cleanly before raising
+    zero_db = tmp_path / "zero.sqlite"
+    zero_db.write_bytes(b"")
+    with pytest.raises(sqlite3.OperationalError):
+        GraphStore(zero_db, repo_id="test", read_only=True)
+
+    # Multi-threaded FastMCP tool call must NOT raise sqlite3.ProgrammingError
+    mcp = create_mcp_server(repo, db)
+    errs: list[Exception] = []
+
+    def _worker() -> None:
+        try:
+            asyncio.run(mcp.call_tool("find_symbol", {"query": "go"}))
+        except Exception as exc:
+            errs.append(exc)
+
+    th = threading.Thread(target=_worker)
+    th.start()
+    th.join(timeout=5)
+    assert not errs
+
+
+def test_3hop_mro_multi_import_subscript_base_and_dead_note_non_resurrection(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    (repo / "pkg").mkdir(parents=True)
+    (repo / "pkg" / "__init__.py").write_text("", encoding="utf-8")
+    (repo / "pkg" / "c.py").write_text("class Base:\n    def root_fn(self):\n        return 1\n", encoding="utf-8")
+    (repo / "pkg" / "b.py").write_text("from .c import Base\n\nclass Mid(Base):\n    pass\n", encoding="utf-8")
+    (repo / "pkg" / "a.py").write_text(
+        "from . import b, c\n\n"
+        "class Child(b.Mid):\n"
+        "    def run(self):\n        return self.root_fn()\n",
+        encoding="utf-8",
+    )
+    (repo / "pkg" / "gen.py").write_text("class BaseRepo:\n    pass\nclass UserRepo(BaseRepo[int]):\n    pass\n", encoding="utf-8")
+    db = tmp_path / "g.sqlite"
+    indexer = CodeIndexer()
+    indexer.index(repo, db, full=True)
+
+    store = GraphStore(db, repo_id="test")
+    # Multi-target import emits edges for both b.py and c.py
+    imps = {
+        r["target_id"]
+        for r in store.conn.execute(
+            "SELECT target_id FROM edges WHERE source_id = 'file:pkg/a.py' AND kind = 'imports'"
+        ).fetchall()
+    }
+    assert {"file:pkg/b.py", "file:pkg/c.py"}.issubset(imps)
+    # 3-file transitive MRO resolves self.root_fn() -> c.py:Base.root_fn
+    calls = {
+        r["target_id"]
+        for r in store.conn.execute(
+            "SELECT target_id FROM edges WHERE source_id = 'sym:pkg/a.py:Child.run' AND kind = 'calls'"
+        ).fetchall()
+    }
+    assert "sym:pkg/c.py:Base.root_fn" in calls
+    # Subscripted base extracted
+    gen_extra = json.loads(
+        store.conn.execute("SELECT extra_json FROM nodes WHERE id = 'sym:pkg/gen.py:UserRepo'").fetchone()["extra_json"]
+    )
+    assert gen_extra["bases"] == ["BaseRepo"]
+
+    # Dead note must NOT resurrect onto later unrelated function with identical AST
+    (repo / "dead.py").write_text("def temp_fn():\n    return None\n", encoding="utf-8")
+    store.close()
+    indexer.index(repo, db, full=False)
+    store = GraphStore(db, repo_id="test")
+    n_dead = NoteManager(store).save_note("sym:dead.py:temp_fn", "Old dead note")
+    store.close()
+    (repo / "dead.py").unlink()
+    indexer.index(repo, db, full=False)
+    (repo / "brand_new.py").write_text("def unrelated_fn():\n    return None\n", encoding="utf-8")
+    indexer.index(repo, db, full=False)
+    store = GraphStore(db, repo_id="test")
+    got = NoteManager(store).get_note(n_dead.id)
+    assert got.target_id == "sym:dead.py:temp_fn" and got.status == NoteStatus.DELETED_TARGET
+    store.close()

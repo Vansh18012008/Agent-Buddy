@@ -173,21 +173,13 @@ class CodeIndexer:
         rid = repo_id or f"{repo_root.name}:{sha256_bytes(str(repo_root).encode())[:12]}"
         store = GraphStore(db_path=db_path, repo_id=rid)
         try:
-            existing_stats = {} if full else store.get_file_stats()
+            prev_stats_for_v3 = store.get_file_stats()
+            existing_stats = {} if full else prev_stats_for_v3
             v3_row = store.conn.execute(
                 "SELECT value FROM metadata WHERE key = 'v3_rehash_pending'"
             ).fetchone()
             v3_rehash_pending = bool(v3_row is not None and v3_row["value"] == "1")
-            v3_rehash_files: set[str] = set()
-            if v3_rehash_pending and not full:
-                for r in store.conn.execute(
-                    """
-                    SELECT DISTINCT nd.file_path
-                    FROM nodes nd
-                    WHERE nd.id IN (SELECT target_id FROM notes UNION SELECT target_id FROM decisions)
-                    """
-                ).fetchall():
-                    v3_rehash_files.add(r["file_path"])
+            v3_rehash_files: set[str] = set(prev_stats_for_v3.keys()) if v3_rehash_pending else set()
 
             source_files = self._iter_source_files(repo_root)
             seen_paths = {rel for rel, _, _ in source_files}
@@ -213,7 +205,7 @@ class CodeIndexer:
                     continue
                 content_hash = sha256_bytes(raw_bytes)
                 if is_v3_forced:
-                    orig_prev = existing_stats.get(rel_path)
+                    orig_prev = prev_stats_for_v3.get(rel_path)
                     if orig_prev is not None and orig_prev[0] == content_hash:
                         v3_unchanged_files.add(rel_path)
                 if not full and prev is not None and prev[0] == content_hash:
@@ -229,6 +221,10 @@ class CodeIndexer:
             touched_paths = sorted(set(parsed_paths) | set(deleted_paths))
 
             if not full and not touched_paths:
+                if v3_rehash_pending:
+                    store.conn.execute(
+                        "INSERT OR REPLACE INTO metadata(key, value) VALUES ('v3_rehash_pending', '0')"
+                    )
                 store.commit()
                 return IndexReport(
                     repo_root=str(repo_root),
@@ -258,18 +254,24 @@ class CodeIndexer:
             else:
                 old_node_hashes = {}
                 old_callers_by_target = {}
-                old_syms_by_file: dict[str, set[tuple[str, str, str]]] = {}
+                old_syms_by_file: dict[str, set[tuple[str, str, str, tuple[str, ...]]]] = {}
                 for i in range(0, len(touched_paths), 400):
                     chunk = touched_paths[i : i + 400]
                     ph = ",".join("?" for _ in chunk)
                     for r in store.conn.execute(
-                        f"SELECT id, kind, name, qualified_name, file_path, content_hash FROM nodes WHERE kind IN ('File', 'Symbol') AND file_path IN ({ph})",
+                        f"SELECT id, kind, name, qualified_name, file_path, content_hash, extra_json FROM nodes WHERE kind IN ('File', 'Symbol') AND file_path IN ({ph})",
                         chunk,
                     ).fetchall():
                         old_node_hashes[r["id"]] = r["content_hash"]
                         if r["kind"] == NodeKind.SYMBOL.value:
+                            bases_t: tuple[str, ...] = ()
+                            if r["extra_json"]:
+                                try:
+                                    bases_t = tuple(json.loads(r["extra_json"]).get("bases", ()))
+                                except Exception:
+                                    pass
                             old_syms_by_file.setdefault(r["file_path"], set()).add(
-                                (r["id"], r["name"], r["qualified_name"])
+                                (r["id"], r["name"], r["qualified_name"], bases_t)
                             )
                 old_ids = list(old_node_hashes.keys())
                 for i in range(0, len(old_ids), 400):
@@ -286,6 +288,7 @@ class CodeIndexer:
 
             parsed_count = 0
             sym_diff_names: set[str] = set()
+            bases_changed = False
             has_new_file = False
             for rel_path, _, plugin, st, raw_bytes in to_parse:
                 assert raw_bytes is not None
@@ -294,16 +297,20 @@ class CodeIndexer:
                 result = plugin.parse_file(rel_path, raw_bytes)
                 result.mtime_ns = st.st_mtime_ns
                 result.file_size = st.st_size
-                new_sym_set = {(s.node_id, s.name, s.qualified_name) for s in result.symbols}
+                new_sym_set = {(s.node_id, s.name, s.qualified_name, s.bases) for s in result.symbols}
                 if not full:
-                    old_sym_set = old_syms_by_file.get(rel_path, set()) if not full else set()
-                    for _, sname, _ in old_sym_set ^ new_sym_set:
+                    old_sym_set = old_syms_by_file.get(rel_path, set())
+                    old_bases_map = {nid: b for nid, _, _, b in old_sym_set}
+                    new_bases_map = {nid: b for nid, _, _, b in new_sym_set}
+                    if old_bases_map != new_bases_map:
+                        bases_changed = True
+                    for _, sname, _, _ in old_sym_set ^ new_sym_set:
                         sym_diff_names.add(sname)
                 store.upsert_parsed_file(result, skip_delete=full)
                 parsed_count += 1
 
-            # Incremental O(affected_files) edge resolution for small edits; full rebuild on full/bulk/delete
-            if not full and not deleted_paths and not has_new_file and 0 < parsed_count <= 25:
+            # Incremental O(affected_files) edge resolution for small edits; full rebuild on full/bulk/delete/bases_changed
+            if not full and not deleted_paths and not has_new_file and not bases_changed and 0 < parsed_count <= 25:
                 affected = set(parsed_paths)
                 if sym_diff_names:
                     sym_list = list(sym_diff_names)
@@ -458,25 +465,55 @@ class CodeIndexer:
 
         imports_by_file: dict[str, list[dict]] = {}
         calls_by_file: dict[str, list[dict]] = {}
-        if target_set is None:
+        # Load all file_imports when class_bases_by_file is present so transitive MRO can inspect ancestor files' imports/aliases
+        if target_set is None or class_bases_by_file:
             for r in store.conn.execute("SELECT file_path, module_spec, is_relative, relative_level, line, imported_names_json, aliases_json FROM file_imports").fetchall():
                 imports_by_file.setdefault(r["file_path"], []).append(dict(r))
+        if target_set is None:
             for r in store.conn.execute("SELECT caller_id, callee_name, is_dynamic, target_raw, file_path, line FROM call_sites").fetchall():
                 calls_by_file.setdefault(r["file_path"], []).append(dict(r))
         else:
             for i in range(0, len(files_to_resolve), 400):
                 chunk = files_to_resolve[i : i + 400]
                 ph = ",".join("?" for _ in chunk)
-                for r in store.conn.execute(
-                    f"SELECT file_path, module_spec, is_relative, relative_level, line, imported_names_json, aliases_json FROM file_imports WHERE file_path IN ({ph})",
-                    chunk,
-                ).fetchall():
-                    imports_by_file.setdefault(r["file_path"], []).append(dict(r))
+                if not class_bases_by_file:
+                    for r in store.conn.execute(
+                        f"SELECT file_path, module_spec, is_relative, relative_level, line, imported_names_json, aliases_json FROM file_imports WHERE file_path IN ({ph})",
+                        chunk,
+                    ).fetchall():
+                        imports_by_file.setdefault(r["file_path"], []).append(dict(r))
                 for r in store.conn.execute(
                     f"SELECT caller_id, callee_name, is_dynamic, target_raw, file_path, line FROM call_sites WHERE file_path IN ({ph})",
                     chunk,
                 ).fetchall():
                     calls_by_file.setdefault(r["file_path"], []).append(dict(r))
+
+        imported_files_by_file: dict[str, list[str]] = {}
+        aliases_by_file: dict[str, dict[str, str]] = {}
+        for fpath_i in all_file_paths:
+            if fpath_i not in files_to_resolve and not class_bases_by_file:
+                continue
+            fnode_i = file_nodes[fpath_i]
+            extra_i = json.loads(fnode_i["extra_json"] or "{}")
+            lang_i = extra_i.get("language", "")
+            imp_targets: list[str] = []
+            al_map: dict[str, str] = {}
+            if lang_i == "go":
+                pkg_dir = PurePosixPath(fpath_i).parent.as_posix()
+                for cand in sorted(all_file_paths):
+                    if cand != fpath_i and cand.endswith(".go") and PurePosixPath(cand).parent.as_posix() == pkg_dir:
+                        imp_targets.append(cand)
+            for imp in imports_by_file.get(fpath_i, ()):
+                try:
+                    for al, orig in json.loads(imp.get("aliases_json") or "[]"):
+                        al_map[al] = orig
+                except Exception:
+                    pass
+                for tf in self._resolve_imports(fpath_i, lang_i, imp, all_file_paths):
+                    if tf not in imp_targets:
+                        imp_targets.append(tf)
+            imported_files_by_file[fpath_i] = imp_targets
+            aliases_by_file[fpath_i] = al_map
 
         for fpath in files_to_resolve:
             fnode = file_nodes[fpath]
@@ -484,37 +521,24 @@ class CodeIndexer:
             lang = extra.get("language", "")
             is_test_file = bool(extra.get("is_test_file", False))
             f_id = fnode["id"]
-            imported_target_files: list[str] = []
-            aliases_map: dict[str, str] = {}
-
-            if lang == "go":
-                pkg_dir = PurePosixPath(fpath).parent.as_posix()
-                for cand in sorted(all_file_paths):
-                    if cand != fpath and cand.endswith(".go") and PurePosixPath(cand).parent.as_posix() == pkg_dir:
-                        imported_target_files.append(cand)
+            imported_target_files = imported_files_by_file.get(fpath, [])
+            aliases_map = aliases_by_file.get(fpath, {})
 
             for imp in imports_by_file.get(fpath, ()):
-                try:
-                    for al, orig in json.loads(imp.get("aliases_json") or "[]"):
-                        aliases_map[al] = orig
-                except Exception:
-                    pass
                 target_files_imp = self._resolve_imports(fpath, lang, imp, all_file_paths)
                 if target_files_imp:
                     for tf in target_files_imp:
-                        if tf not in imported_target_files:
-                            imported_target_files.append(tf)
-                    edges.append(
-                        EdgeRecord(
-                            source_id=f_id,
-                            target_id=file_node_id(target_files_imp[0]),
-                            kind=EdgeKind.IMPORTS,
-                            confidence=Confidence.EXACT,
-                            target_raw=imp["module_spec"],
-                            file_path=fpath,
-                            line=imp.get("line", 0),
+                        edges.append(
+                            EdgeRecord(
+                                source_id=f_id,
+                                target_id=file_node_id(tf),
+                                kind=EdgeKind.IMPORTS,
+                                confidence=Confidence.EXACT,
+                                target_raw=imp["module_spec"],
+                                file_path=fpath,
+                                line=imp.get("line", 0),
+                            )
                         )
-                    )
                 else:
                     edges.append(
                         EdgeRecord(
@@ -556,6 +580,8 @@ class CodeIndexer:
                     symbols_by_name,
                     class_bases_by_file=class_bases_by_file,
                     aliases_map=aliases_map,
+                    imported_files_by_file=imported_files_by_file,
+                    aliases_by_file=aliases_by_file,
                 )
                 edges.append(
                     EdgeRecord(
@@ -676,6 +702,8 @@ class CodeIndexer:
         symbols_by_name: dict[str, list[tuple[str, str]]],
         class_bases_by_file: dict[str, dict[str, list[str]]] | None = None,
         aliases_map: dict[str, str] | None = None,
+        imported_files_by_file: dict[str, list[str]] | None = None,
+        aliases_by_file: dict[str, dict[str, str]] | None = None,
     ) -> tuple[str | None, Confidence]:
         if not callee:
             return None, Confidence.UNKNOWN
@@ -717,11 +745,13 @@ class CodeIndexer:
                             return qname_by_file[cf][cand], Confidence.EXACT
                         for bname in class_bases_by_file.get(cf, {}).get(cq, ()):
                             b_short = bname.split(".")[-1]
-                            if aliases_map and b_short in aliases_map:
-                                b_short = aliases_map[b_short].split(".")[-1]
+                            cf_aliases = (aliases_by_file or {}).get(cf, aliases_map or {})
+                            if cf_aliases and b_short in cf_aliases:
+                                b_short = cf_aliases[b_short].split(".")[-1]
                             if b_short in qname_by_file.get(cf, {}):
                                 queue.append((cf, b_short))
-                            for imp_f in imported_files:
+                            cf_imps = (imported_files_by_file or {}).get(cf, imported_files)
+                            for imp_f in cf_imps:
                                 if b_short in qname_by_file.get(imp_f, {}):
                                     queue.append((imp_f, b_short))
             return None, Confidence.UNKNOWN

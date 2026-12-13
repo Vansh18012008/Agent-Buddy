@@ -49,6 +49,7 @@ CREATE TABLE IF NOT EXISTS nodes (
 CREATE INDEX IF NOT EXISTS idx_nodes_file ON nodes(file_path);
 CREATE INDEX IF NOT EXISTS idx_nodes_kind ON nodes(kind);
 CREATE INDEX IF NOT EXISTS idx_nodes_name ON nodes(name);
+CREATE INDEX IF NOT EXISTS idx_nodes_name_nocase ON nodes(name COLLATE NOCASE);
 CREATE INDEX IF NOT EXISTS idx_nodes_qname ON nodes(qualified_name);
 
 CREATE TABLE IF NOT EXISTS edges (
@@ -146,25 +147,33 @@ CREATE INDEX IF NOT EXISTS idx_file_imports_file ON file_imports(file_path);
 class GraphStore:
     """SQLite-backed typed property graph store with incremental updates."""
 
-    def __init__(self, db_path: Path, repo_id: str, *, read_only: bool = False) -> None:
+    def __init__(self, db_path: Path, repo_id: str, *, read_only: bool = False, check_same_thread: bool = True) -> None:
         self.db_path = db_path
         self.repo_id = repo_id
         self.read_only = read_only
         if read_only:
             if not self.db_path.exists():
                 raise FileNotFoundError(f"Graph database not found: {self.db_path}")
-            self.conn = sqlite3.connect(f"file:{self.db_path.resolve()}?mode=ro", uri=True, timeout=30.0)
+            self.conn = sqlite3.connect(
+                f"file:{self.db_path.resolve()}?mode=ro",
+                uri=True,
+                timeout=30.0,
+                check_same_thread=check_same_thread,
+            )
             self.conn.row_factory = sqlite3.Row
-            self.conn.execute("PRAGMA busy_timeout=5000;")
-            row = self.conn.execute("SELECT value FROM metadata WHERE key = 'schema_version'").fetchone()
-            if row is not None and int(row["value"]) > SCHEMA_VERSION:
+            try:
+                self.conn.execute("PRAGMA busy_timeout=5000;")
+                row = self.conn.execute("SELECT value FROM metadata WHERE key = 'schema_version'").fetchone()
+                if row is not None and int(row["value"]) > SCHEMA_VERSION:
+                    raise RuntimeError(
+                        f"Database schema_version {row['value']} is newer than supported {SCHEMA_VERSION}"
+                    )
+            except Exception:
                 self.conn.close()
-                raise RuntimeError(
-                    f"Database schema_version {row['value']} is newer than supported {SCHEMA_VERSION}"
-                )
+                raise
             return
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        self.conn = sqlite3.connect(str(self.db_path), timeout=30.0)
+        self.conn = sqlite3.connect(str(self.db_path), timeout=30.0, check_same_thread=check_same_thread)
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA journal_mode=WAL;")
         self.conn.execute("PRAGMA synchronous=NORMAL;")
@@ -174,6 +183,7 @@ class GraphStore:
         self._init_metadata()
 
     def _migrate_schema(self) -> None:
+        self.conn.execute("CREATE INDEX IF NOT EXISTS idx_nodes_name_nocase ON nodes(name COLLATE NOCASE)")
         cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(files)").fetchall()}
         if "mtime_ns" not in cols:
             self.conn.execute("ALTER TABLE files ADD COLUMN mtime_ns INTEGER NOT NULL DEFAULT 0")

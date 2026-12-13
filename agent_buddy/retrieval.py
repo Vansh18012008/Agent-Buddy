@@ -124,7 +124,7 @@ class ContextRetriever:
         tokens = tokenize_query(task)
         conn = self.store.conn
 
-        fts_hits = set(self.store.search_fts(tokens, limit=50))
+        fts_hits = set(self.store.search_fts(tokens, limit=150))
         candidate_ids: set[str] = set(fts_hits)
 
         all_notes = self.notes.list_notes(include_superseded=False)
@@ -172,14 +172,12 @@ class ContextRetriever:
                 ).fetchall():
                     node_by_id[r["id"]] = dict(r)
         for tok in tokens:
-            if len(tok) < 3:
+            if len(tok) < 2:
                 continue
-            like = f"%{tok}%"
             for r in conn.execute(
                 "SELECT id, kind, name, qualified_name, symbol_kind, signature, file_path, start_line, end_line "
-                "FROM nodes WHERE kind IN ('File', 'Symbol', 'Test') "
-                "AND (LOWER(name) = ? OR file_path LIKE ? OR qualified_name LIKE ?) LIMIT 100",
-                (tok, like, like),
+                "FROM nodes WHERE name = ? COLLATE NOCASE AND kind IN ('File', 'Symbol', 'Test') LIMIT 100",
+                (tok,),
             ).fetchall():
                 node_by_id.setdefault(r["id"], dict(r))
 
@@ -386,7 +384,7 @@ class ContextRetriever:
                 if nt["id"] in seen_note_ids:
                     continue
                 if nt["status"] != NoteStatus.FRESH.value and any(
-                    tok in nt["text"].lower() for tok in tokens
+                    tok in nt["text"].lower() or tok in nt["target_id"].lower() for tok in tokens
                 ):
                     seen_note_ids.add(nt["id"])
                     if try_add(approx_tokens(nt["text"]) + 8):

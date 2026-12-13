@@ -19,9 +19,9 @@ from agent_buddy.models import NodeKind
 from agent_buddy.retrieval import ContextRetriever, approx_tokens, tokenize_query
 from agent_buddy.store import GraphStore
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
 BENCH_REPOS = Path(
-    os.environ.get("AGENT_BUDDY_BENCH_REPOS", str(PROJECT_ROOT / "Agent_Agent-benchmarks" / "repos"))
+    os.environ.get("AGENT_BUDDY_BENCH_REPOS", str(PROJECT_ROOT.parent / "Agent_Agent-benchmarks" / "repos"))
 )
 FLASK_REPO = BENCH_REPOS / "flask"
 TS_REPO = BENCH_REPOS / "typescript-eslint"

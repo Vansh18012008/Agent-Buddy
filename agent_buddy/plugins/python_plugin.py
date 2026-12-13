@@ -154,6 +154,10 @@ class PythonPlugin(LanguagePlugin):
                     for arg in supers.named_children:
                         if arg.type in {"identifier", "attribute"}:
                             bases.append(_node_text(arg, source))
+                        elif arg.type == "subscript":
+                            val = arg.child_by_field_name("value")
+                            if val is not None and val.type in {"identifier", "attribute"}:
+                                bases.append(_node_text(val, source))
                 self._occ[f"sym:{qname}"] = self._occ.get(f"sym:{qname}", 0) + 1
                 sym_id = symbol_node_id(rel_path, qname, self._occ[f"sym:{qname}"])
                 result.symbols.append(
