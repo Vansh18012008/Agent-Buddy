@@ -251,6 +251,10 @@ class NoteManager:
             """,
             (text, current_hash, NoteStatus.FRESH.value, now, note_id),
         )
+        self.store.conn.execute(
+            "UPDATE nodes SET content_hash = ?, extra_json = ? WHERE id = ?",
+            (current_hash, json.dumps({"target_id": note.target_id, "status": NoteStatus.FRESH.value}), note_id),
+        )
         self.store.conn.commit()
         refreshed = self.get_note(note_id)
         assert refreshed is not None
@@ -284,19 +288,37 @@ class NoteManager:
             """,
             (NoteStatus.SUPERSEDED.value, new_note.id, now, old_note_id),
         )
+        self.store.conn.execute(
+            "UPDATE nodes SET extra_json = ? WHERE id = ?",
+            (json.dumps({"target_id": old_note.target_id, "status": NoteStatus.SUPERSEDED.value}), old_note_id),
+        )
+        self.store.conn.execute(
+            "DELETE FROM edges WHERE source_id = ? AND kind = 'describes'",
+            (old_note_id,),
+        )
         self.store.conn.commit()
         return new_note
+
+    def delete_note(self, note_id: str) -> bool:
+        """Delete a note and its graph node/edge."""
+        cur = self.store.conn.execute("DELETE FROM notes WHERE id = ?", (note_id,))
+        self.store.conn.execute("DELETE FROM edges WHERE source_id = ? AND kind = 'describes'", (note_id,))
+        self.store.conn.execute("DELETE FROM nodes WHERE id = ? AND kind = 'Note'", (note_id,))
+        self.store.conn.commit()
+        return cur.rowcount > 0
 
     def reconcile_freshness(
         self,
         extra_changed_targets: set[str] | None = None,
         extra_caller_ids: set[str] | None = None,
+        newly_added_targets: set[str] | None = None,
     ) -> dict[str, int]:
         """Re-evaluate note and decision freshness after an index update.
 
         - Missing target -> deleted_target
+        - Restored target -> fresh (if hash matches) or stale (if hash differs)
         - Changed target content_hash -> stale
-        - Direct callers of any changed/deleted target -> fresh notes flagged as check
+        - Direct callers of any changed/deleted target -> fresh notes & decisions flagged as check
         """
         conn = self.store.conn
         now = time.time()
@@ -315,19 +337,29 @@ class NoteManager:
             (NoteStatus.SUPERSEDED.value,),
         ).fetchall()
 
-        # Index symbols by content_hash for move/rename recovery
+        # Index symbols by content_hash for move/rename recovery (restricted to newly added targets when known)
         by_hash: dict[str, list[str]] = {}
         for nid, chash in node_hashes.items():
-            if chash:
-                by_hash.setdefault(chash, []).append(nid)
+            if not chash:
+                continue
+            if newly_added_targets is not None and nid not in newly_added_targets:
+                continue
+            by_hash.setdefault(chash, []).append(nid)
+
+        def _pick_move_target(old_tid: str, candidates: list[str]) -> str | None:
+            if not candidates:
+                return None
+            if len(candidates) == 1:
+                return candidates[0]
+            old_sym = old_tid.rsplit(":", 1)[-1].split("#", 1)[0]
+            name_matches = [c for c in candidates if c.rsplit(":", 1)[-1].split("#", 1)[0] == old_sym]
+            return name_matches[0] if len(name_matches) == 1 else None
 
         for row in notes:
             tid = row["target_id"]
             if tid not in node_hashes:
-                # Move/rename recovery: if exactly one symbol has the same content_hash, re-attach
-                candidates = by_hash.get(row["target_hash"], [])
-                if len(candidates) == 1:
-                    new_tid = candidates[0]
+                new_tid = _pick_move_target(tid, by_hash.get(row["target_hash"], []))
+                if new_tid is not None:
                     conn.execute(
                         "UPDATE notes SET target_id = ?, status = ?, updated_at = ? WHERE id = ?",
                         (new_tid, NoteStatus.FRESH.value, now, row["id"]),
@@ -346,6 +378,10 @@ class NoteManager:
                         "UPDATE notes SET status = ?, updated_at = ? WHERE id = ?",
                         (NoteStatus.DELETED_TARGET.value, now, row["id"]),
                     )
+                    conn.execute(
+                        "UPDATE nodes SET extra_json = ? WHERE id = ?",
+                        (json.dumps({"target_id": tid, "status": NoteStatus.DELETED_TARGET.value}), row["id"]),
+                    )
                     counts["deleted_target"] += 1
                 changed_or_deleted.add(tid)
             elif node_hashes[tid] != row["target_hash"]:
@@ -354,17 +390,29 @@ class NoteManager:
                         "UPDATE notes SET status = ?, updated_at = ? WHERE id = ?",
                         (NoteStatus.STALE.value, now, row["id"]),
                     )
+                    conn.execute(
+                        "UPDATE nodes SET extra_json = ? WHERE id = ?",
+                        (json.dumps({"target_id": tid, "status": NoteStatus.STALE.value}), row["id"]),
+                    )
                     counts["stale"] += 1
                 changed_or_deleted.add(tid)
+            elif row["status"] == NoteStatus.DELETED_TARGET.value:
+                conn.execute(
+                    "UPDATE notes SET status = ?, updated_at = ? WHERE id = ?",
+                    (NoteStatus.FRESH.value, now, row["id"]),
+                )
+                conn.execute(
+                    "UPDATE nodes SET extra_json = ? WHERE id = ?",
+                    (json.dumps({"target_id": tid, "status": NoteStatus.FRESH.value}), row["id"]),
+                )
 
-        # Also update Decision freshness (with move/rename recovery)
+        # Also update Decision freshness (with move/rename recovery and restore)
         decisions = conn.execute("SELECT id, target_id, target_hash, status FROM decisions").fetchall()
         for row in decisions:
             tid = row["target_id"]
             if tid not in node_hashes:
-                candidates = by_hash.get(row["target_hash"], [])
-                if len(candidates) == 1:
-                    new_tid = candidates[0]
+                new_tid = _pick_move_target(tid, by_hash.get(row["target_hash"], []))
+                if new_tid is not None:
                     conn.execute(
                         "UPDATE decisions SET target_id = ?, status = ?, updated_at = ? WHERE id = ?",
                         (new_tid, NoteStatus.FRESH.value, now, row["id"]),
@@ -383,40 +431,84 @@ class NoteManager:
                         "UPDATE decisions SET status = ?, updated_at = ? WHERE id = ?",
                         (NoteStatus.DELETED_TARGET.value, now, row["id"]),
                     )
+                    conn.execute(
+                        "UPDATE nodes SET extra_json = ? WHERE id = ?",
+                        (json.dumps({"target_id": tid, "status": NoteStatus.DELETED_TARGET.value}), row["id"]),
+                    )
+                changed_or_deleted.add(tid)
             elif node_hashes[tid] != row["target_hash"]:
                 if row["status"] != NoteStatus.STALE.value:
                     conn.execute(
                         "UPDATE decisions SET status = ?, updated_at = ? WHERE id = ?",
                         (NoteStatus.STALE.value, now, row["id"]),
                     )
+                    conn.execute(
+                        "UPDATE nodes SET extra_json = ? WHERE id = ?",
+                        (json.dumps({"target_id": tid, "status": NoteStatus.STALE.value}), row["id"]),
+                    )
+                changed_or_deleted.add(tid)
+            elif row["status"] == NoteStatus.DELETED_TARGET.value:
+                conn.execute(
+                    "UPDATE decisions SET status = ?, updated_at = ? WHERE id = ?",
+                    (NoteStatus.FRESH.value, now, row["id"]),
+                )
+                conn.execute(
+                    "UPDATE nodes SET extra_json = ? WHERE id = ?",
+                    (json.dumps({"target_id": tid, "status": NoteStatus.FRESH.value}), row["id"]),
+                )
 
-        # Flag fresh notes on direct callers of changed/deleted symbols as "check"
+        # Flag fresh notes and decisions on direct callers of changed/deleted symbols as "check"
         caller_ids_set: set[str] = set(extra_caller_ids or ())
         if changed_or_deleted:
-            placeholders = ",".join("?" for _ in changed_or_deleted)
-            caller_rows = conn.execute(
-                f"""
-                SELECT DISTINCT source_id
-                FROM edges
-                WHERE kind = 'calls'
-                  AND confidence IN ('exact', 'heuristic')
-                  AND target_id IN ({placeholders})
-                """,
-                list(changed_or_deleted),
-            ).fetchall()
-            caller_ids_set.update(r["source_id"] for r in caller_rows)
+            changed_list = list(changed_or_deleted)
+            for i in range(0, len(changed_list), 400):
+                chunk = changed_list[i : i + 400]
+                placeholders = ",".join("?" for _ in chunk)
+                caller_rows = conn.execute(
+                    f"""
+                    SELECT DISTINCT source_id
+                    FROM edges
+                    WHERE kind = 'calls'
+                      AND confidence IN ('exact', 'heuristic')
+                      AND target_id IN ({placeholders})
+                    """,
+                    chunk,
+                ).fetchall()
+                caller_ids_set.update(r["source_id"] for r in caller_rows)
         if caller_ids_set:
             caller_ids = list(caller_ids_set)
-            c_placeholders = ",".join("?" for _ in caller_ids)
-            cur = conn.execute(
-                f"""
-                UPDATE notes
-                SET status = ?, updated_at = ?
-                WHERE status = ? AND target_id IN ({c_placeholders})
-                """,
-                [NoteStatus.CHECK.value, now, NoteStatus.FRESH.value, *caller_ids],
-            )
-            counts["check"] += cur.rowcount
+            for i in range(0, len(caller_ids), 400):
+                chunk = caller_ids[i : i + 400]
+                c_placeholders = ",".join("?" for _ in chunk)
+                note_rows = conn.execute(
+                    f"SELECT id, target_id FROM notes WHERE status = ? AND target_id IN ({c_placeholders})",
+                    [NoteStatus.FRESH.value, *chunk],
+                ).fetchall()
+                if note_rows:
+                    cur = conn.execute(
+                        f"UPDATE notes SET status = ?, updated_at = ? WHERE status = ? AND target_id IN ({c_placeholders})",
+                        [NoteStatus.CHECK.value, now, NoteStatus.FRESH.value, *chunk],
+                    )
+                    counts["check"] += cur.rowcount
+                    for nr in note_rows:
+                        conn.execute(
+                            "UPDATE nodes SET extra_json = ? WHERE id = ?",
+                            (json.dumps({"target_id": nr["target_id"], "status": NoteStatus.CHECK.value}), nr["id"]),
+                        )
+                dec_rows = conn.execute(
+                    f"SELECT id, target_id FROM decisions WHERE status = ? AND target_id IN ({c_placeholders})",
+                    [NoteStatus.FRESH.value, *chunk],
+                ).fetchall()
+                if dec_rows:
+                    conn.execute(
+                        f"UPDATE decisions SET status = ?, updated_at = ? WHERE status = ? AND target_id IN ({c_placeholders})",
+                        [NoteStatus.CHECK.value, now, NoteStatus.FRESH.value, *chunk],
+                    )
+                    for dr in dec_rows:
+                        conn.execute(
+                            "UPDATE nodes SET extra_json = ? WHERE id = ?",
+                            (json.dumps({"target_id": dr["target_id"], "status": NoteStatus.CHECK.value}), dr["id"]),
+                        )
 
         conn.commit()
         return counts

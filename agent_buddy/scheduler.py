@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from agent_buddy.adapters import AgentAdapter, AgentResult
+from agent_buddy.config import load_config
 from agent_buddy.indexer import CodeIndexer
 from agent_buddy.retrieval import ContextRetriever
 from agent_buddy.store import GraphStore
@@ -205,14 +206,20 @@ def _run_git(args: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
 
 
 def _changed_files_in_worktree(wt_path: Path) -> list[str]:
-    res = _run_git(["status", "--porcelain"], cwd=wt_path)
+    res = _run_git(["status", "--porcelain", "-uall", "-z"], cwd=wt_path)
     files: list[str] = []
-    for line in res.stdout.splitlines():
-        if not line.strip():
+    entries = res.stdout.split("\0")
+    i = 0
+    while i < len(entries):
+        entry = entries[i]
+        i += 1
+        if len(entry) < 4:
             continue
-        path_part = line[3:].strip()
-        if " -> " in path_part:
-            path_part = path_part.split(" -> ", 1)[1].strip()
+        status_xy = entry[:2]
+        path_part = entry[3:]
+        # Renames/copies in -z emit two NUL-separated paths: XY <new>\0<old>
+        if status_xy[0] in {"R", "C"} and i < len(entries):
+            i += 1
         if path_part.startswith(".agent-buddy/"):
             continue
         files.append(path_part)
@@ -241,7 +248,8 @@ class AsyncTaskScheduler:
         self.worker_timeout_seconds = worker_timeout_seconds
         self.leases = LeaseManager()
         self._merge_lock = asyncio.Lock()
-        self._indexer = CodeIndexer()
+        cfg = load_config(self.repo_root)
+        self._indexer = CodeIndexer(exclude_dirs=cfg.exclude_dirs)
 
     def _known_areas_by_agent(self) -> dict[str, set[str]]:
         """Map agent_name -> set of file_paths where the agent has fresh notes."""
@@ -281,10 +289,17 @@ class AsyncTaskScheduler:
         return best_worker
 
     async def run_all(self, tasks: list[ScheduledTask]) -> ScheduleReport:
+        by_id: dict[str, ScheduledTask] = {}
         for t in tasks:
             _validate_task_id(t.id)
+            if t.id in by_id:
+                raise ValueError(f"Duplicate task id: {t.id!r}")
+            by_id[t.id] = t
+        for t in tasks:
+            for d in t.depends_on:
+                if d not in by_id:
+                    raise ValueError(f"Unknown dependency {d!r} for task {t.id!r}")
         t_start = time.monotonic()
-        by_id = {t.id: t for t in tasks}
         depths = critical_path_depths(tasks)
         affinity = self._known_areas_by_agent() if self.db_path.exists() else {}
 
@@ -293,8 +308,18 @@ class AsyncTaskScheduler:
         outcomes: list[TaskRunOutcome] = []
 
         while True:
-            # Reclaim expired leases and re-queue abandoned tasks if retries remain
+            # Reclaim expired leases, cancel their in-flight futures, and re-queue or fail
             for expired_tid in self.leases.reclaim_expired():
+                for fut, (ftask, fowner) in list(active_futures.items()):
+                    if ftask.id == expired_tid:
+                        active_futures.pop(fut)
+                        fut.cancel()
+                        try:
+                            await fut
+                        except (asyncio.CancelledError, Exception):
+                            pass
+                        idle_workers.append(fowner)
+                        break
                 et = by_id.get(expired_tid)
                 if et and et.status == TaskStatus.RUNNING:
                     if et.retries < et.max_retries:
@@ -302,12 +327,52 @@ class AsyncTaskScheduler:
                         et.status = TaskStatus.PENDING
                     else:
                         et.status = TaskStatus.FAILED
+                        outcomes.append(
+                            TaskRunOutcome(
+                                task_id=et.id,
+                                status=TaskStatus.FAILED,
+                                owner=et.owner or "",
+                                elapsed_seconds=0.0,
+                                total_tokens=0,
+                                tests_passed=None,
+                                merge_conflict=False,
+                                error="Lease expired and max_retries exhausted",
+                            )
+                        )
+
+            # Fail downstream tasks whose upstream dependency failed or needs replan
+            changed_upstream = True
+            while changed_upstream:
+                changed_upstream = False
+                for t in tasks:
+                    if t.status != TaskStatus.PENDING:
+                        continue
+                    failed_deps = [
+                        d
+                        for d in t.depends_on
+                        if by_id[d].status in {TaskStatus.FAILED, TaskStatus.NEEDS_REPLAN}
+                    ]
+                    if failed_deps:
+                        t.status = TaskStatus.FAILED
+                        outcomes.append(
+                            TaskRunOutcome(
+                                task_id=t.id,
+                                status=TaskStatus.FAILED,
+                                owner="",
+                                elapsed_seconds=0.0,
+                                total_tokens=0,
+                                tests_passed=None,
+                                merge_conflict=False,
+                                error=f"Upstream dependency failed: {failed_deps[0]}",
+                            )
+                        )
+                        changed_upstream = True
 
             ready = [
                 t
                 for t in tasks
                 if t.status == TaskStatus.PENDING
-                and all(by_id[d].status == TaskStatus.COMPLETED for d in t.depends_on if d in by_id)
+                and all(by_id[d].status == TaskStatus.COMPLETED for d in t.depends_on)
             ]
             ready.sort(key=lambda t: depths.get(t.id, 0), reverse=True)
 
@@ -406,7 +471,7 @@ class AsyncTaskScheduler:
             if res.token_usage:
                 tokens = int(res.token_usage.get("total_tokens", 0) or 0)
 
-            if res.status not in {"SUCCESS", "OK"} and res.exit_code != 0:
+            if res.status not in {"SUCCESS", "OK"} or res.exit_code != 0:
                 task.status = TaskStatus.FAILED
                 return TaskRunOutcome(
                     task_id=task.id,
@@ -462,8 +527,34 @@ class AsyncTaskScheduler:
 
             # Commit in worktree if there are changes, then merge one at a time
             if changed:
-                _run_git(["add", *changed], cwd=wt_path)
-                _run_git(["commit", "-m", f"agent-buddy: {task.id}"], cwd=wt_path)
+                add_c = _run_git(["add", "--", *changed], cwd=wt_path)
+                if add_c.returncode != 0:
+                    task.status = TaskStatus.FAILED
+                    return TaskRunOutcome(
+                        task_id=task.id,
+                        status=TaskStatus.FAILED,
+                        owner=owner,
+                        elapsed_seconds=round(time.monotonic() - t0, 3),
+                        total_tokens=tokens,
+                        tests_passed=tests_passed,
+                        merge_conflict=False,
+                        changed_files=tuple(changed),
+                        error=add_c.stderr.strip() or add_c.stdout.strip(),
+                    )
+                com_c = _run_git(["commit", "-m", f"agent-buddy: {task.id}"], cwd=wt_path)
+                if com_c.returncode != 0:
+                    task.status = TaskStatus.FAILED
+                    return TaskRunOutcome(
+                        task_id=task.id,
+                        status=TaskStatus.FAILED,
+                        owner=owner,
+                        elapsed_seconds=round(time.monotonic() - t0, 3),
+                        total_tokens=tokens,
+                        tests_passed=tests_passed,
+                        merge_conflict=False,
+                        changed_files=tuple(changed),
+                        error=com_c.stderr.strip() or com_c.stdout.strip(),
+                    )
 
                 async with self._merge_lock:
                     m_res = _run_git(["merge", "--no-ff", "-m", f"Merge {branch}", branch], cwd=self.repo_root)
@@ -482,7 +573,9 @@ class AsyncTaskScheduler:
                             changed_files=tuple(changed),
                             error=m_res.stderr.strip(),
                         )
-                    self._indexer.index(self.repo_root, self.db_path, full=False)
+                    await asyncio.to_thread(
+                        self._indexer.index, self.repo_root, self.db_path, full=False
+                    )
 
             task.status = TaskStatus.COMPLETED
             return TaskRunOutcome(

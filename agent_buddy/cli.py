@@ -17,10 +17,6 @@ from agent_buddy.store import GraphStore
 from agent_buddy.viewer import serve_viewer
 
 
-def _default_db_path(repo_root: Path) -> Path:
-    return repo_root / ".agent-buddy" / "graph.sqlite"
-
-
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="agent-buddy", description="Multi-language code graph CLI.")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -49,7 +45,12 @@ def main(argv: list[str] | None = None) -> int:
     p_nl = sub.add_parser("note-list", help="List notes with optional filters.")
     p_nl.add_argument("db", type=Path, help="SQLite DB path")
     p_nl.add_argument("--target", default=None, help="Filter by target_id")
-    p_nl.add_argument("--status", default=None, help="Filter by status")
+    p_nl.add_argument(
+        "--status",
+        default=None,
+        choices=[s.value for s in NoteStatus],
+        help="Filter by status",
+    )
     p_nl.add_argument("--include-superseded", action="store_true", help="Include superseded notes")
 
     p_nr = sub.add_parser("note-refresh", help="Refresh a note to the target's current hash.")
@@ -81,6 +82,8 @@ def main(argv: list[str] | None = None) -> int:
     p_ctx.add_argument("task", help="Task description")
     p_ctx.add_argument("--db", type=Path, default=None, help="SQLite DB path")
     p_ctx.add_argument("--budget", type=int, default=None, help="Approximate token budget (defaults to config)")
+    p_ctx.add_argument("--auto-reindex", action="store_true", help="Incrementally re-index before retrieving context")
+    p_ctx.add_argument("--force", action="store_true", help="Force graph retrieval even on small cold-start repos")
 
     p_srv = sub.add_parser("serve", help="Run the stdio MCP server for a repository.")
     p_srv.add_argument("repo", type=Path, help="Repository root path")
@@ -104,7 +107,11 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "stats":
-        store = GraphStore(args.db.resolve(), repo_id="inspect")
+        try:
+            store = GraphStore(args.db.resolve(), repo_id="inspect", read_only=True)
+        except FileNotFoundError as exc:
+            print(str(exc), file=sys.stderr)
+            return 2
         try:
             print(json.dumps(store.stats(), indent=2))
         finally:
@@ -124,16 +131,33 @@ def main(argv: list[str] | None = None) -> int:
         cfg = load_config(repo_root)
         db_path = cfg.resolve_db_path(repo_root, args.db)
         budget = args.budget if args.budget is not None else cfg.context_budget
-        store = GraphStore(db_path, repo_id=repo_root.name)
+        if not db_path.exists():
+            CodeIndexer(exclude_dirs=cfg.exclude_dirs).index(repo_root=repo_root, db_path=db_path, full=True)
+        store = GraphStore(db_path, repo_id=repo_root.name, read_only=not args.auto_reindex)
         try:
-            ctx = ContextRetriever(store, repo_root).get_context(args.task, budget=budget)
+            retriever = ContextRetriever(store, repo_root)
+            if not args.force:
+                bypass, reason = retriever.should_bypass(cfg.min_files_for_graph)
+                if bypass:
+                    print(json.dumps({"task": args.task, "bypassed": True, "reason": reason, "fallback_guidance": reason}, indent=2))
+                    return 0
+            if args.auto_reindex:
+                store.close()
+                CodeIndexer(exclude_dirs=cfg.exclude_dirs).index(repo_root=repo_root, db_path=db_path, full=False)
+                store = GraphStore(db_path, repo_id=repo_root.name, read_only=True)
+                retriever = ContextRetriever(store, repo_root)
+            ctx = retriever.get_context(args.task, budget=budget)
             print(json.dumps(ctx, indent=2))
         finally:
             store.close()
         return 0
 
     if args.command == "inspect":
-        store = GraphStore(args.db.resolve(), repo_id="inspect")
+        try:
+            store = GraphStore(args.db.resolve(), repo_id="inspect", read_only=True)
+        except FileNotFoundError as exc:
+            print(str(exc), file=sys.stderr)
+            return 2
         try:
             if args.file_path:
                 print(json.dumps(store.inspect_file(args.file_path), indent=2))
@@ -146,28 +170,12 @@ def main(argv: list[str] | None = None) -> int:
             store.close()
         return 0
 
-    if args.command == "serve":
-        serve_stdio(repo_root=args.repo, db_path=args.db)
-        return 0
-
-    if args.command == "view":
-        serve_viewer(db_path=args.db, host=args.host, port=args.port)
-        return 0
-
-    if args.command == "context":
-        repo_root = args.repo.resolve()
-        cfg = load_config(repo_root)
-        db_path = cfg.resolve_db_path(repo_root, args.db)
-        budget = args.budget if args.budget is not None else cfg.context_budget
-        store = GraphStore(db_path, repo_id=repo_root.name)
-        try:
-            ctx = ContextRetriever(store, repo_root).get_context(args.task, budget=budget)
-            print(json.dumps(ctx, indent=2))
-        finally:
-            store.close()
-        return 0
-
-    store = GraphStore(args.db.resolve(), repo_id="inspect")
+    is_ro = args.command in {"note-list", "decision-list"}
+    try:
+        store = GraphStore(args.db.resolve(), repo_id="inspect", read_only=is_ro)
+    except FileNotFoundError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
     try:
         nm = NoteManager(store)
         if args.command == "note-save":

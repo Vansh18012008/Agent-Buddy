@@ -12,6 +12,7 @@ import argparse
 import json
 import subprocess
 import time
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -20,7 +21,7 @@ from benchmarks.phase4.run_eval import ALL_TASKS
 from agent_buddy.notes import NoteManager
 from agent_buddy.store import GraphStore
 
-AGENT_BUDDY_PY = "/home/Vansh_1801/Desktop/Agent_Agent/.venv/bin/python"
+AGENT_BUDDY_PY = sys.executable
 RAW_DIR = Path(__file__).resolve().parent / "raw"
 
 SEED_NOTES: dict[str, list[tuple[str, str]]] = {

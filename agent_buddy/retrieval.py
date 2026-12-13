@@ -124,15 +124,16 @@ class ContextRetriever:
         tokens = tokenize_query(task)
         conn = self.store.conn
 
-        nodes_rows = conn.execute(
-            "SELECT id, kind, name, qualified_name, symbol_kind, signature, file_path, start_line, end_line FROM nodes"
-        ).fetchall()
-        node_by_id: dict[str, dict[str, Any]] = {r["id"]: dict(r) for r in nodes_rows}
+        fts_hits = set(self.store.search_fts(tokens, limit=50))
+        candidate_ids: set[str] = set(fts_hits)
 
         all_notes = self.notes.list_notes(include_superseded=False)
         all_decisions = self.notes.list_decisions()
         notes_by_target: dict[str, list[dict[str, Any]]] = defaultdict(list)
         for n in all_notes:
+            nt_low = n.text.lower()
+            if any(len(tok) >= 3 and tok in nt_low for tok in tokens):
+                candidate_ids.add(n.target_id)
             notes_by_target[n.target_id].append(
                 {
                     "id": n.id,
@@ -157,9 +158,33 @@ class ContextRetriever:
                 }
             )
 
+        # Indexed SQL candidate lookup instead of full-table scan
+        node_by_id: dict[str, dict[str, Any]] = {}
+        if candidate_ids:
+            clist = list(candidate_ids)
+            for i in range(0, len(clist), 400):
+                chunk = clist[i : i + 400]
+                ph = ",".join("?" for _ in chunk)
+                for r in conn.execute(
+                    f"SELECT id, kind, name, qualified_name, symbol_kind, signature, file_path, start_line, end_line "
+                    f"FROM nodes WHERE id IN ({ph}) AND kind IN ('File', 'Symbol', 'Test')",
+                    chunk,
+                ).fetchall():
+                    node_by_id[r["id"]] = dict(r)
+        for tok in tokens:
+            if len(tok) < 3:
+                continue
+            like = f"%{tok}%"
+            for r in conn.execute(
+                "SELECT id, kind, name, qualified_name, symbol_kind, signature, file_path, start_line, end_line "
+                "FROM nodes WHERE kind IN ('File', 'Symbol', 'Test') "
+                "AND (LOWER(name) = ? OR file_path LIKE ? OR qualified_name LIKE ?) LIMIT 100",
+                (tok, like, like),
+            ).fetchall():
+                node_by_id.setdefault(r["id"], dict(r))
+
         # 1. Seed scoring against names, qualified names, file paths, signatures, FTS5, and note text
         seeds: dict[str, float] = {}
-        fts_hits = set(self.store.search_fts(tokens, limit=50))
         for nid, node in node_by_id.items():
             if node["kind"] not in {NodeKind.FILE.value, NodeKind.SYMBOL.value, NodeKind.TEST.value}:
                 continue
@@ -218,6 +243,17 @@ class ContextRetriever:
                 adj[dst].append((src, w * 0.7))
 
         ppr = personalized_pagerank(adj, seeds) if seeds else {}
+
+        missing_ppr_ids = [nid for nid in ppr if nid not in node_by_id]
+        for i in range(0, len(missing_ppr_ids), 400):
+            chunk = missing_ppr_ids[i : i + 400]
+            ph = ",".join("?" for _ in chunk)
+            for r in conn.execute(
+                f"SELECT id, kind, name, qualified_name, symbol_kind, signature, file_path, start_line, end_line "
+                f"FROM nodes WHERE id IN ({ph}) AND kind IN ('File', 'Symbol', 'Test')",
+                chunk,
+            ).fetchall():
+                node_by_id[r["id"]] = dict(r)
 
         # Rank Symbols, Files, and Tests
         ranked_symbols = sorted(
@@ -349,7 +385,7 @@ class ContextRetriever:
             for nt in nt_list:
                 if nt["id"] in seen_note_ids:
                     continue
-                if nt["status"] == NoteStatus.DELETED_TARGET.value and any(
+                if nt["status"] != NoteStatus.FRESH.value and any(
                     tok in nt["text"].lower() for tok in tokens
                 ):
                     seen_note_ids.add(nt["id"])
@@ -440,52 +476,56 @@ class ContextRetriever:
         }
 
     def impact(self, symbol_or_id: str) -> dict[str, Any]:
-        """Return direct callers, callees, and affected tests for a symbol."""
+        """Return direct callers, callees, and affected tests for matching symbol(s)."""
         conn = self.store.conn
-        row = conn.execute(
-            "SELECT id, qualified_name, file_path FROM nodes WHERE id = ? OR qualified_name = ? OR name = ? LIMIT 1",
+        rows = conn.execute(
+            "SELECT id, qualified_name, file_path, start_line FROM nodes "
+            "WHERE id = ? OR (kind = 'Symbol' AND (qualified_name = ? OR name = ?)) "
+            "ORDER BY file_path, start_line LIMIT 10",
             (symbol_or_id, symbol_or_id, symbol_or_id),
-        ).fetchone()
-        if row is None:
+        ).fetchall()
+        if not rows:
             return {"query": symbol_or_id, "found": False, "callers": [], "callees": [], "tests": []}
-        sid = row["id"]
+        sids = [r["id"] for r in rows]
+        ph = ",".join("?" for _ in sids)
         callers = [
             dict(r)
             for r in conn.execute(
-                """
-                SELECT n.id, n.qualified_name, n.file_path, n.start_line, e.confidence
+                f"""
+                SELECT DISTINCT n.id, n.qualified_name, n.file_path, n.start_line, e.confidence
                 FROM edges e JOIN nodes n ON n.id = e.source_id
-                WHERE e.kind = 'calls' AND e.target_id = ?
+                WHERE e.kind = 'calls' AND e.target_id IN ({ph})
                 """,
-                (sid,),
+                sids,
             ).fetchall()
         ]
         callees = [
             dict(r)
             for r in conn.execute(
-                """
-                SELECT n.id, n.qualified_name, n.file_path, n.start_line, e.confidence
+                f"""
+                SELECT DISTINCT n.id, n.qualified_name, n.file_path, n.start_line, e.confidence
                 FROM edges e JOIN nodes n ON n.id = e.target_id
-                WHERE e.kind = 'calls' AND e.source_id = ?
+                WHERE e.kind = 'calls' AND e.source_id IN ({ph})
                 """,
-                (sid,),
+                sids,
             ).fetchall()
         ]
         tests = [
             dict(r)
             for r in conn.execute(
-                """
+                f"""
                 SELECT DISTINCT n.id, n.qualified_name, n.file_path, n.start_line, e.confidence
                 FROM edges e JOIN nodes n ON n.id = e.source_id
-                WHERE e.kind IN ('tests', 'calls') AND n.kind = 'Test' AND e.target_id = ?
+                WHERE e.kind IN ('tests', 'calls') AND n.kind = 'Test' AND e.target_id IN ({ph})
                 """,
-                (sid,),
+                sids,
             ).fetchall()
         ]
         return {
             "query": symbol_or_id,
             "found": True,
-            "symbol": dict(row),
+            "symbol": dict(rows[0]),
+            "matches": [dict(r) for r in rows],
             "callers": callers,
             "callees": callees,
             "tests": tests,

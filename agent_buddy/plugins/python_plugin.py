@@ -49,7 +49,8 @@ def _normalized_ast_hash(
     """Hash concatenated leaf-token bytes, skipping comments and optional leading docstring."""
     doc_range: tuple[int, int] | None = None
     if skip_docstring:
-        body = node.child_by_field_name("body")
+        defn = node.child_by_field_name("definition") if node.type == "decorated_definition" else node
+        body = (defn or node).child_by_field_name("body")
         if body is not None and body.named_child_count > 0:
             first_stmt = body.named_children[0]
             if (
@@ -132,7 +133,8 @@ class PythonPlugin(LanguagePlugin):
     ) -> None:
         for child in node.children:
             target = child
-            if child.type == "decorated_definition":
+            is_decorated = child.type == "decorated_definition"
+            if is_decorated:
                 defn = child.child_by_field_name("definition")
                 if defn is not None:
                     target = defn
@@ -144,8 +146,14 @@ class PythonPlugin(LanguagePlugin):
                 name = _node_text(name_node, source)
                 new_scope = [*scope_names, name]
                 qname = ".".join(new_scope)
-                start_line = target.start_point[0] + 1
+                start_line = child.start_point[0] + 1 if is_decorated else target.start_point[0] + 1
                 end_line = target.end_point[0] + 1
+                bases: list[str] = []
+                supers = target.child_by_field_name("superclasses")
+                if supers is not None:
+                    for arg in supers.named_children:
+                        if arg.type in {"identifier", "attribute"}:
+                            bases.append(_node_text(arg, source))
                 self._occ[f"sym:{qname}"] = self._occ.get(f"sym:{qname}", 0) + 1
                 sym_id = symbol_node_id(rel_path, qname, self._occ[f"sym:{qname}"])
                 result.symbols.append(
@@ -158,10 +166,15 @@ class PythonPlugin(LanguagePlugin):
                         signature=_extract_signature(target, source),
                         start_line=start_line,
                         end_line=end_line,
-                        content_hash=_normalized_ast_hash(target, source, skip_docstring=True),
+                        content_hash=_normalized_ast_hash(child if is_decorated else target, source, skip_docstring=True),
                         parent_node_id=current_owner_id,
+                        bases=tuple(bases),
                     )
                 )
+                if is_decorated:
+                    for sub in child.children:
+                        if sub.type == "decorator":
+                            self._walk(sub, source, rel_path, is_test_file, scope_names, parent_kinds, sym_id, result)
                 body = target.child_by_field_name("body")
                 if body is not None:
                     self._walk(
@@ -182,11 +195,11 @@ class PythonPlugin(LanguagePlugin):
                 name = _node_text(name_node, source)
                 new_scope = [*scope_names, name]
                 qname = ".".join(new_scope)
-                start_line = target.start_point[0] + 1
+                start_line = child.start_point[0] + 1 if is_decorated else target.start_point[0] + 1
                 end_line = target.end_point[0] + 1
                 is_method = bool(parent_kinds and parent_kinds[-1] == SymbolKind.CLASS)
                 kind = SymbolKind.METHOD if is_method else SymbolKind.FUNCTION
-                fn_hash = _normalized_ast_hash(target, source, skip_docstring=True)
+                fn_hash = _normalized_ast_hash(child if is_decorated else target, source, skip_docstring=True)
 
                 is_test_fn = is_test_file and name.startswith("test_")
                 if is_test_fn:
@@ -221,6 +234,10 @@ class PythonPlugin(LanguagePlugin):
                         )
                     )
 
+                if is_decorated:
+                    for sub in child.children:
+                        if sub.type == "decorator":
+                            self._walk(sub, source, rel_path, is_test_file, scope_names, parent_kinds, owner_id, result)
                 body = target.child_by_field_name("body")
                 if body is not None:
                     self._walk(
@@ -280,9 +297,12 @@ class PythonPlugin(LanguagePlugin):
                 )
             elif child.type == "aliased_import":
                 mod = child.child_by_field_name("name")
+                alias = child.child_by_field_name("alias")
                 if mod is not None:
+                    mod_str = _node_text(mod, source)
+                    aliases = ((_node_text(alias, source), mod_str),) if alias is not None else ()
                     result.imports.append(
-                        ImportRef(source_file=rel_path, module_spec=_node_text(mod, source), line=line)
+                        ImportRef(source_file=rel_path, module_spec=mod_str, aliases=aliases, line=line)
                     )
 
     def _extract_import_from(
@@ -298,6 +318,7 @@ class PythonPlugin(LanguagePlugin):
         rel_level = len(raw_mod) - len(raw_mod.lstrip("."))
         mod_spec = raw_mod.lstrip(".")
         names: list[str] = []
+        aliases: list[tuple[str, str]] = []
         for child in node.children:
             if child == mod_node:
                 continue
@@ -305,8 +326,12 @@ class PythonPlugin(LanguagePlugin):
                 names.append(_node_text(child, source))
             elif child.type == "aliased_import":
                 orig = child.child_by_field_name("name")
+                alias = child.child_by_field_name("alias")
                 if orig is not None:
-                    names.append(_node_text(orig, source))
+                    orig_str = _node_text(orig, source)
+                    names.append(orig_str)
+                    if alias is not None:
+                        aliases.append((_node_text(alias, source), orig_str))
         result.imports.append(
             ImportRef(
                 source_file=rel_path,
@@ -315,6 +340,7 @@ class PythonPlugin(LanguagePlugin):
                 is_relative=rel_level > 0,
                 relative_level=rel_level,
                 line=line,
+                aliases=tuple(aliases),
             )
         )
 

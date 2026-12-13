@@ -64,6 +64,14 @@ class AntigravityAdapter(AgentAdapter):
         if self.settings_json:
             cmd.extend(["--settings", self.settings_json])
 
+        if shutil.which(self.executable) is None:
+            return AgentResult(
+                status="UNAVAILABLE",
+                answer=f"Antigravity executable not found: {self.executable}",
+                session_id=None,
+                token_usage=None,
+                exit_code=127,
+            )
         try:
             proc = subprocess.run(
                 cmd,
@@ -71,6 +79,14 @@ class AntigravityAdapter(AgentAdapter):
                 text=True,
                 capture_output=True,
                 timeout=timeout + 30,
+            )
+        except FileNotFoundError:
+            return AgentResult(
+                status="UNAVAILABLE",
+                answer=f"Antigravity executable not found: {self.executable}",
+                session_id=None,
+                token_usage=None,
+                exit_code=127,
             )
         except subprocess.TimeoutExpired:
             return AgentResult(

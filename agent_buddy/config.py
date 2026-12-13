@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import tomllib
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 
 
@@ -37,8 +37,18 @@ def load_config(repo_root: Path) -> AgentBuddyConfig:
     elif json_path.is_file():
         data = json.loads(json_path.read_text(encoding="utf-8"))
 
-    section = data.get("agent_buddy", data) if isinstance(data, dict) else {}
-    excludes = tuple(str(x) for x in section.get("exclude_dirs", ()))
+    if isinstance(data, dict):
+        raw_section = data.get("agent_buddy", data)
+        if not isinstance(raw_section, dict):
+            raise ValueError("`agent_buddy` configuration section must be a mapping/table.")
+        section = raw_section
+    else:
+        raise ValueError("Configuration root must be a mapping/table.")
+
+    raw_excludes = section.get("exclude_dirs", ())
+    if isinstance(raw_excludes, str) or not isinstance(raw_excludes, (list, tuple, set)):
+        raise ValueError("`exclude_dirs` must be a list of directory names, not a string.")
+    excludes = tuple(str(x) for x in raw_excludes)
     db_path = str(section.get("db_path", ".agent-buddy/graph.sqlite"))
     budget = max(100, int(section.get("context_budget", 4000)))
     max_workers = max(1, int(section.get("max_workers", 1)))

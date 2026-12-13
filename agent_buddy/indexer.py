@@ -195,13 +195,15 @@ class CodeIndexer:
 
             # Determine which files actually need re-parsing before touching old records
             to_parse: list[tuple[str, Path, LanguagePlugin, os.stat_result, bytes | None]] = []
+            v3_unchanged_files: set[str] = set()
             skipped_count = 0
             for rel_path, full_path, plugin in source_files:
                 try:
                     st = full_path.stat()
                 except OSError:
                     continue
-                prev = None if rel_path in v3_rehash_files else existing_stats.get(rel_path)
+                is_v3_forced = rel_path in v3_rehash_files
+                prev = None if is_v3_forced else existing_stats.get(rel_path)
                 if not full and prev is not None and prev[1] == st.st_mtime_ns and prev[2] == st.st_size and st.st_mtime_ns != 0:
                     skipped_count += 1
                     continue
@@ -210,6 +212,10 @@ class CodeIndexer:
                 except OSError:
                     continue
                 content_hash = sha256_bytes(raw_bytes)
+                if is_v3_forced:
+                    orig_prev = existing_stats.get(rel_path)
+                    if orig_prev is not None and orig_prev[0] == content_hash:
+                        v3_unchanged_files.add(rel_path)
                 if not full and prev is not None and prev[0] == content_hash:
                     store.conn.execute(
                         "UPDATE files SET mtime_ns = ?, file_size = ? WHERE file_path = ?",
@@ -344,8 +350,20 @@ class CodeIndexer:
             }
             extra_callers: set[str] = set()
             if v3_rehash_pending:
-                for nid, new_h in new_node_hashes.items():
+                # Only migrate notes/decisions whose source file's raw content_hash was unchanged since v2.
+                v3_unchanged_nids: set[str] = set()
+                if v3_unchanged_files:
+                    uchunk = sorted(v3_unchanged_files)
+                    for i in range(0, len(uchunk), 400):
+                        chunk = uchunk[i : i + 400]
+                        ph = ",".join("?" for _ in chunk)
+                        for r in store.conn.execute(
+                            f"SELECT id FROM nodes WHERE file_path IN ({ph})", chunk
+                        ).fetchall():
+                            v3_unchanged_nids.add(r["id"])
+                for nid in v3_unchanged_nids:
                     old_h = old_node_hashes.get(nid)
+                    new_h = new_node_hashes.get(nid)
                     if old_h and new_h and old_h != new_h:
                         store.conn.execute(
                             "UPDATE notes SET target_hash = ? WHERE target_id = ? AND target_hash = ?",
@@ -355,6 +373,7 @@ class CodeIndexer:
                             "UPDATE decisions SET target_hash = ? WHERE target_id = ? AND target_hash = ?",
                             (new_h, nid, old_h),
                         )
+                    extra_changed.discard(nid)
                 store.conn.execute(
                     "INSERT OR REPLACE INTO metadata(key, value) VALUES ('v3_rehash_pending', '0')"
                 )
@@ -363,6 +382,7 @@ class CodeIndexer:
             NoteManager(store).reconcile_freshness(
                 extra_changed_targets=extra_changed,
                 extra_caller_ids=extra_callers,
+                newly_added_targets=set(new_node_hashes.keys()) - set(old_node_hashes.keys()),
             )
 
             store.commit()
@@ -385,6 +405,7 @@ class CodeIndexer:
         file_nodes: dict[str, dict] = {}
         qname_by_file: dict[str, dict[str, str]] = {}
         names_by_file: dict[str, dict[str, list[str]]] = {}
+        class_bases_by_file: dict[str, dict[str, list[str]]] = {}
         node_qname_by_id: dict[str, str] = {}
         symbols_by_name: dict[str, list[tuple[str, str]]] = {}
         test_nodes: dict[str, dict] = {}
@@ -400,6 +421,13 @@ class CodeIndexer:
                 names_by_file.setdefault(n["file_path"], {}).setdefault(n["name"], []).append(n["id"])
                 node_qname_by_id[n["id"]] = n["qualified_name"]
                 symbols_by_name.setdefault(n["name"], []).append((n["id"], n["file_path"]))
+                if n["extra_json"]:
+                    try:
+                        ej = json.loads(n["extra_json"])
+                        if ej.get("bases"):
+                            class_bases_by_file.setdefault(n["file_path"], {})[n["qualified_name"]] = list(ej["bases"])
+                    except Exception:
+                        pass
             elif n["kind"] == NodeKind.TEST.value:
                 test_nodes[n["id"]] = n
 
@@ -431,7 +459,7 @@ class CodeIndexer:
         imports_by_file: dict[str, list[dict]] = {}
         calls_by_file: dict[str, list[dict]] = {}
         if target_set is None:
-            for r in store.conn.execute("SELECT file_path, module_spec, is_relative, relative_level, line FROM file_imports").fetchall():
+            for r in store.conn.execute("SELECT file_path, module_spec, is_relative, relative_level, line, imported_names_json, aliases_json FROM file_imports").fetchall():
                 imports_by_file.setdefault(r["file_path"], []).append(dict(r))
             for r in store.conn.execute("SELECT caller_id, callee_name, is_dynamic, target_raw, file_path, line FROM call_sites").fetchall():
                 calls_by_file.setdefault(r["file_path"], []).append(dict(r))
@@ -440,7 +468,7 @@ class CodeIndexer:
                 chunk = files_to_resolve[i : i + 400]
                 ph = ",".join("?" for _ in chunk)
                 for r in store.conn.execute(
-                    f"SELECT file_path, module_spec, is_relative, relative_level, line FROM file_imports WHERE file_path IN ({ph})",
+                    f"SELECT file_path, module_spec, is_relative, relative_level, line, imported_names_json, aliases_json FROM file_imports WHERE file_path IN ({ph})",
                     chunk,
                 ).fetchall():
                     imports_by_file.setdefault(r["file_path"], []).append(dict(r))
@@ -457,15 +485,29 @@ class CodeIndexer:
             is_test_file = bool(extra.get("is_test_file", False))
             f_id = fnode["id"]
             imported_target_files: list[str] = []
+            aliases_map: dict[str, str] = {}
+
+            if lang == "go":
+                pkg_dir = PurePosixPath(fpath).parent.as_posix()
+                for cand in sorted(all_file_paths):
+                    if cand != fpath and cand.endswith(".go") and PurePosixPath(cand).parent.as_posix() == pkg_dir:
+                        imported_target_files.append(cand)
 
             for imp in imports_by_file.get(fpath, ()):
-                target_file = self._resolve_import(fpath, lang, imp, all_file_paths)
-                if target_file is not None:
-                    imported_target_files.append(target_file)
+                try:
+                    for al, orig in json.loads(imp.get("aliases_json") or "[]"):
+                        aliases_map[al] = orig
+                except Exception:
+                    pass
+                target_files_imp = self._resolve_imports(fpath, lang, imp, all_file_paths)
+                if target_files_imp:
+                    for tf in target_files_imp:
+                        if tf not in imported_target_files:
+                            imported_target_files.append(tf)
                     edges.append(
                         EdgeRecord(
                             source_id=f_id,
-                            target_id=file_node_id(target_file),
+                            target_id=file_node_id(target_files_imp[0]),
                             kind=EdgeKind.IMPORTS,
                             confidence=Confidence.EXACT,
                             target_raw=imp["module_spec"],
@@ -512,6 +554,8 @@ class CodeIndexer:
                     qname_by_file,
                     names_by_file,
                     symbols_by_name,
+                    class_bases_by_file=class_bases_by_file,
+                    aliases_map=aliases_map,
                 )
                 edges.append(
                     EdgeRecord(
@@ -540,16 +584,16 @@ class CodeIndexer:
 
         return edges
 
-    def _resolve_import(
+    def _resolve_imports(
         self,
         source_file: str,
         language: str,
         imp: dict,
         all_files: set[str],
-    ) -> str | None:
+    ) -> list[str]:
         spec = imp.get("module_spec", "")
         if not spec and not imp.get("is_relative"):
-            return None
+            return []
 
         src_dir = PurePosixPath(source_file).parent
         if language == "python":
@@ -558,6 +602,23 @@ class CodeIndexer:
                 base = src_dir
                 for _ in range(level - 1):
                     base = base.parent
+                if not spec:
+                    # `from . import sibling` -> check imported_names as sibling .py / package
+                    try:
+                        imp_names = json.loads(imp.get("imported_names_json") or "[]")
+                    except Exception:
+                        imp_names = []
+                    resolved: list[str] = []
+                    for nm in imp_names:
+                        for cand in (
+                            f"{(base / nm).as_posix()}.py",
+                            f"{(base / nm / '__init__.py').as_posix()}",
+                        ):
+                            norm = os.path.normpath(cand).replace("\\", "/")
+                            if norm in all_files and norm not in resolved:
+                                resolved.append(norm)
+                    if resolved:
+                        return resolved
                 rel_mod = spec.replace(".", "/") if spec else ""
                 candidate_base = base / rel_mod if rel_mod else base
                 for cand in (
@@ -566,16 +627,33 @@ class CodeIndexer:
                 ):
                     norm = os.path.normpath(cand).replace("\\", "/")
                     if norm in all_files:
-                        return norm
-                return None
+                        return [norm]
+                return []
 
             mod_path = spec.replace(".", "/")
             for prefix in ("", "src/"):
                 for suffix in (".py", "/__init__.py"):
                     cand = f"{prefix}{mod_path}{suffix}"
                     if cand in all_files:
-                        return cand
-            return None
+                        return [cand]
+            return []
+
+        if language == "go":
+            # Match internal Go package directory suffix against project .go files
+            pkg_suffix = spec.strip("/")
+            if pkg_suffix:
+                matched = [
+                    f
+                    for f in sorted(all_files)
+                    if f.endswith(".go")
+                    and (
+                        PurePosixPath(f).parent.as_posix() == pkg_suffix
+                        or PurePosixPath(f).parent.as_posix().endswith(f"/{pkg_suffix}")
+                    )
+                ]
+                if matched:
+                    return matched
+            return []
 
         # JS / TS relative imports
         if imp.get("is_relative"):
@@ -584,8 +662,8 @@ class CodeIndexer:
             for ext in ("", ".ts", ".tsx", ".mts", ".js", ".jsx", ".mjs", "/index.ts", "/index.tsx", "/index.js"):
                 cand = f"{jstr}{ext}"
                 if cand in all_files:
-                    return cand
-        return None
+                    return [cand]
+        return []
 
     def _resolve_call(
         self,
@@ -596,9 +674,19 @@ class CodeIndexer:
         qname_by_file: dict[str, dict[str, str]],
         names_by_file: dict[str, dict[str, list[str]]],
         symbols_by_name: dict[str, list[tuple[str, str]]],
+        class_bases_by_file: dict[str, dict[str, list[str]]] | None = None,
+        aliases_map: dict[str, str] | None = None,
     ) -> tuple[str | None, Confidence]:
         if not callee:
             return None, Confidence.UNKNOWN
+
+        if aliases_map:
+            if callee in aliases_map:
+                callee = aliases_map[callee]
+            elif "." in callee:
+                head, tail = callee.split(".", 1)
+                if head in aliases_map:
+                    callee = f"{aliases_map[head]}.{tail}"
 
         local_qnames = qname_by_file.get(source_file, {})
         local_names = names_by_file.get(source_file, {})
@@ -609,13 +697,33 @@ class CodeIndexer:
 
         short_name = callee.split(".")[-1]
 
-        # 2. self./this./cls. calls: resolve within the caller's own enclosing class only
+        # 2. self./this./cls. calls: resolve within caller's own enclosing class or its base classes (MRO)
         if callee.startswith(("self.", "this.", "cls.")):
             if "." in caller_qname:
                 cls_qname = caller_qname.rsplit(".", 1)[0]
                 candidate_qname = f"{cls_qname}.{short_name}"
                 if candidate_qname in local_qnames:
                     return local_qnames[candidate_qname], Confidence.EXACT
+                if class_bases_by_file:
+                    queue: list[tuple[str, str]] = [(source_file, cls_qname)]
+                    visited: set[tuple[str, str]] = set()
+                    while queue and len(visited) < 20:
+                        cf, cq = queue.pop(0)
+                        if (cf, cq) in visited:
+                            continue
+                        visited.add((cf, cq))
+                        cand = f"{cq}.{short_name}"
+                        if cand in qname_by_file.get(cf, {}):
+                            return qname_by_file[cf][cand], Confidence.EXACT
+                        for bname in class_bases_by_file.get(cf, {}).get(cq, ()):
+                            b_short = bname.split(".")[-1]
+                            if aliases_map and b_short in aliases_map:
+                                b_short = aliases_map[b_short].split(".")[-1]
+                            if b_short in qname_by_file.get(cf, {}):
+                                queue.append((cf, b_short))
+                            for imp_f in imported_files:
+                                if b_short in qname_by_file.get(imp_f, {}):
+                                    queue.append((imp_f, b_short))
             return None, Confidence.UNKNOWN
 
         has_receiver = "." in callee

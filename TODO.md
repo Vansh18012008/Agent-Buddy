@@ -206,7 +206,7 @@ Keep the initial schema small, but preserve these node and edge types in the des
 ## Decisions to Confirm During Phase 0
 
 - [x] Choose the Python and TypeScript test repositories and the exact 10 resume tasks. (Flask `49943b5a` + `typescript-eslint` `9d219b51`; F1–F5 and T1–T5 frozen and baselined in [PHASE_ZERO.md](PHASE_ZERO.md).)
-- [ ] Confirm the usable Antigravity CLI invocation, timeout behavior, and token reporting on this machine.
-- [ ] Choose maintained Tree-sitter bindings/grammars, the shared indexing interface, SQLite schema, and MCP SDK.
-- [ ] Set an initial context budget and decide how token estimates are calculated when an agent does not report usage.
-- [ ] Keep the first release focused on graph, symbol notes, freshness, and context retrieval; defer scheduler implementation until memory has been evaluated.
+- [x] Confirm the usable Antigravity CLI invocation, timeout behavior, and token reporting on this machine.
+- [x] Choose maintained Tree-sitter bindings/grammars, the shared indexing interface, SQLite schema, and MCP SDK.
+- [x] Set an initial context budget and decide how token estimates are calculated when an agent does not report usage.
+- [x] Keep the first release focused on graph, symbol notes, freshness, and context retrieval; defer scheduler implementation until memory has been evaluated.

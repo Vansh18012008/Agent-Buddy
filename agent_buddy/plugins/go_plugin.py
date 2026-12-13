@@ -27,6 +27,38 @@ def _node_text(node: tree_sitter.Node, source: bytes) -> str:
     return source[node.start_byte : node.end_byte].decode("utf-8", errors="replace")
 
 
+def _normalized_ast_hash(node: tree_sitter.Node, source: bytes) -> str:
+    """Hash concatenated leaf-token bytes, skipping comments."""
+    tokens: list[bytes] = []
+    stack = [node]
+    while stack:
+        cur = stack.pop()
+        if cur.type == "comment":
+            continue
+        if cur.child_count == 0:
+            tok = source[cur.start_byte : cur.end_byte].strip()
+            if tok:
+                tokens.append(tok)
+        else:
+            for ch in reversed(cur.children):
+                stack.append(ch)
+    return sha256_bytes(b" ".join(tokens))
+
+
+def _extract_receiver_type(recv_node: tree_sitter.Node, source: bytes) -> str:
+    """Safely extract Go receiver type name, handling malformed syntax and generics."""
+    raw = _node_text(recv_node, source).strip("() ")
+    if not raw:
+        return ""
+    # Strip generic type parameter list before splitting (e.g., 'm *Map[K, V]' -> 'm *Map')
+    if "[" in raw:
+        raw = raw.split("[", 1)[0].strip()
+    parts = raw.split()
+    if not parts:
+        return ""
+    return parts[-1].lstrip("*")
+
+
 def _extract_signature(node: tree_sitter.Node, source: bytes) -> str:
     body = node.child_by_field_name("body")
     end_byte = body.start_byte if body is not None else node.end_byte
@@ -100,7 +132,7 @@ class GoPlugin(LanguagePlugin):
                                 signature=f"type {name}",
                                 start_line=start_line,
                                 end_line=end_line,
-                                content_hash=sha256_bytes(source[spec.start_byte : spec.end_byte]),
+                                content_hash=_normalized_ast_hash(spec, source),
                                 parent_node_id=current_owner_id,
                             )
                         )
@@ -116,13 +148,13 @@ class GoPlugin(LanguagePlugin):
                     kind = SymbolKind.METHOD
                     recv = child.child_by_field_name("receiver")
                     if recv is not None:
-                        recv_txt = _node_text(recv, source).strip("() ").split()[-1].lstrip("*")
+                        recv_txt = _extract_receiver_type(recv, source)
                         if recv_txt:
                             qname = f"{recv_txt}.{name}"
 
                 start_line = child.start_point[0] + 1
                 end_line = child.end_point[0] + 1
-                fn_hash = sha256_bytes(source[child.start_byte : child.end_byte])
+                fn_hash = _normalized_ast_hash(child, source)
 
                 if is_test_file and name.startswith("Test"):
                     self._occ[f"test:{qname}"] = self._occ.get(f"test:{qname}", 0) + 1
@@ -178,6 +210,10 @@ class GoPlugin(LanguagePlugin):
                                 target_raw=raw,
                             )
                         )
+                    if fn_node.type not in {"identifier", "selector_expression"} or any(
+                        ch.type == "call_expression" for ch in fn_node.children
+                    ):
+                        self._walk(fn_node, source, rel_path, is_test_file, current_owner_id, result)
                 if args_node is not None:
                     self._walk(args_node, source, rel_path, is_test_file, current_owner_id, result)
 

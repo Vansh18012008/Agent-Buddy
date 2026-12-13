@@ -83,6 +83,7 @@ class SymbolRecord:
     end_line: int
     content_hash: str
     parent_node_id: str | None = None
+    bases: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -109,6 +110,7 @@ class ImportRef:
     is_relative: bool = False
     relative_level: int = 0
     line: int = 0
+    aliases: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True)

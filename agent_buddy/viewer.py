@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import json
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 from agent_buddy.notes import NoteManager
 from agent_buddy.store import GraphStore
@@ -25,6 +26,7 @@ _INDEX_HTML = """<!doctype html>
     .row { padding: 6px 0; border-bottom: 1px solid #334155; font-size: 13px; }
     .badge { display: inline-block; padding: 2px 6px; border-radius: 4px; font-size: 11px; margin-right: 6px; background: #334155; }
     .fresh { background: #166534; } .stale { background: #991b1b; } .check { background: #92400e; }
+    .deleted_target { background: #7f1d1d; } .superseded { background: #475569; }
   </style>
 </head>
 <body>
@@ -51,13 +53,17 @@ _INDEX_HTML = """<!doctype html>
         `<div class="row"><span class="badge">${esc(n.kind)}</span><b>${esc(n.qualified_name)}</b> <small>${esc(n.file_path)}${n.start_line ? ':' + esc(n.start_line) : ''}</small></div>`
       ).join('');
       const notes = DATA.notes.filter(n => !q || (n.text + ' ' + n.target_id).toLowerCase().includes(q));
+      const decs = (DATA.decisions || []).filter(d => !q || (d.choice + ' ' + d.rationale + ' ' + d.target_id).toLowerCase().includes(q));
       document.getElementById('notes').innerHTML = notes.map(n =>
         `<div class="row"><span class="badge ${esc(n.status)}">${esc(n.status)}</span><b>${esc(n.target_id)}</b><div>${esc(n.text)}</div></div>`
+      ).join('') + decs.map(d =>
+        `<div class="row"><span class="badge ${esc(d.status)}">decision:${esc(d.status)}</span><b>${esc(d.target_id)}</b><div><b>${esc(d.choice)}</b>: ${esc(d.rationale)}</div></div>`
       ).join('');
     }
     fetch('/api/graph').then(r => r.json()).then(d => {
       DATA = d;
-      document.getElementById('summary').textContent = `Files: ${d.stats.files} | Nodes: ${d.nodes.length} | Edges: ${d.edge_count} | Notes: ${d.notes.length}`;
+      const totalNodes = d.total_node_count ?? d.nodes.length;
+      document.getElementById('summary').textContent = `Files: ${d.stats.files} | Nodes: ${d.nodes.length}/${totalNodes} | Edges: ${d.edge_count} | Notes: ${d.notes.length} | Decisions: ${(d.decisions || []).length}`;
       render();
     });
     document.getElementById('q').addEventListener('input', render);
@@ -70,9 +76,10 @@ _INDEX_HTML = """<!doctype html>
 
 def build_graph_payload(db_path: Path) -> dict[str, Any]:
     """Read nodes, edges, notes, and decisions from SQLite for the viewer API."""
-    store = GraphStore(db_path.resolve(), repo_id="viewer")
+    store = GraphStore(db_path.resolve(), repo_id="viewer", read_only=True)
     try:
         stats = store.stats()
+        total_node_count = store.conn.execute("SELECT COUNT(*) FROM nodes").fetchone()[0]
         nodes = [
             dict(r)
             for r in store.conn.execute(
@@ -85,6 +92,7 @@ def build_graph_payload(db_path: Path) -> dict[str, Any]:
         decisions = [{**d.__dict__, "status": d.status.value} for d in nm.list_decisions()]
         return {
             "stats": stats,
+            "total_node_count": total_node_count,
             "nodes": nodes,
             "edge_count": edge_count,
             "notes": notes,
@@ -94,13 +102,14 @@ def build_graph_payload(db_path: Path) -> dict[str, Any]:
         store.close()
 
 
-def create_viewer_server(db_path: Path, host: str = "127.0.0.1", port: int = 8765) -> HTTPServer:
-    """Create an HTTPServer serving the interactive graph viewer."""
+def create_viewer_server(db_path: Path, host: str = "127.0.0.1", port: int = 8765) -> ThreadingHTTPServer:
+    """Create a ThreadingHTTPServer serving the interactive graph viewer."""
     resolved = db_path.resolve()
 
     class _Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:  # noqa: N802
-            if self.path == "/api/graph":
+            req_path = urlparse(self.path).path
+            if req_path == "/api/graph":
                 body = json.dumps(build_graph_payload(resolved)).encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")
@@ -108,7 +117,7 @@ def create_viewer_server(db_path: Path, host: str = "127.0.0.1", port: int = 876
                 self.end_headers()
                 self.wfile.write(body)
                 return
-            if self.path.startswith("/api/"):
+            if req_path.startswith("/api/"):
                 body = json.dumps({"error": "Not found"}).encode("utf-8")
                 self.send_response(404)
                 self.send_header("Content-Type", "application/json")
@@ -126,7 +135,7 @@ def create_viewer_server(db_path: Path, host: str = "127.0.0.1", port: int = 876
         def log_message(self, format: str, *args: object) -> None:
             return
 
-    return HTTPServer((host, port), _Handler)
+    return ThreadingHTTPServer((host, port), _Handler)
 
 
 def serve_viewer(db_path: Path, host: str = "127.0.0.1", port: int = 8765) -> None:

@@ -8,6 +8,7 @@ import json
 import subprocess
 import sys
 import time
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -21,7 +22,7 @@ from benchmarks.phase0.run_baseline import (
     run_cmd,
 )
 
-AGENT_BUDDY_PY = "/home/Vansh_1801/Desktop/Agent_Agent/.venv/bin/python"
+AGENT_BUDDY_PY = sys.executable
 RAW_DIR = Path(__file__).resolve().parent / "raw"
 
 ALL_TASKS: dict[str, TaskSpec] = {

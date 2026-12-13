@@ -12,6 +12,7 @@ import argparse
 import json
 import shutil
 import subprocess
+import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -22,7 +23,7 @@ from agent_buddy.notes import NoteManager
 from agent_buddy.store import GraphStore
 from benchmarks.track_b.stats import mean_ci95, paired_t_stat
 
-AGENT_BUDDY_PY = "/home/Vansh_1801/Desktop/Agent_Agent/.venv/bin/python"
+AGENT_BUDDY_PY = sys.executable
 RAW_DIR = Path(__file__).resolve().parent / "raw"
 
 PROMPT = (

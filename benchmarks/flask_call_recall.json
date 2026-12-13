@@ -1,8 +1,8 @@
 {
   "repo": "pallets/flask (src/flask/)",
   "ground_truth_internal_pairs": 179,
-  "agent_buddy_found": 140,
-  "overall_recall": 0.7821,
+  "agent_buddy_found": 163,
+  "overall_recall": 0.9106,
   "by_category": {
     "cross_file_cls_attr": {
       "total": 1,
@@ -11,13 +11,13 @@
     },
     "cross_file_import": {
       "total": 31,
-      "found": 29,
-      "recall": 0.9355
+      "found": 31,
+      "recall": 1.0
     },
     "inherited_self_method": {
       "total": 19,
-      "found": 0,
-      "recall": 0.0
+      "found": 19,
+      "recall": 1.0
     },
     "same_class_self_method": {
       "total": 93,
@@ -26,8 +26,8 @@
     },
     "same_file_bare": {
       "total": 35,
-      "found": 26,
-      "recall": 0.7429
+      "found": 28,
+      "recall": 0.8
     }
   }
 }

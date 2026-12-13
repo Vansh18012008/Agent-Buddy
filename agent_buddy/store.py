@@ -9,13 +9,8 @@ from pathlib import Path
 from typing import Any
 
 from agent_buddy.models import (
-    Confidence,
-    DecisionRecord,
-    EdgeKind,
     EdgeRecord,
     NodeKind,
-    NoteRecord,
-    NoteStatus,
     ParseResult,
     file_node_id,
 )
@@ -139,7 +134,9 @@ CREATE TABLE IF NOT EXISTS file_imports (
     module_spec TEXT NOT NULL,
     is_relative INTEGER NOT NULL DEFAULT 0,
     relative_level INTEGER NOT NULL DEFAULT 0,
-    line INTEGER NOT NULL DEFAULT 0
+    line INTEGER NOT NULL DEFAULT 0,
+    imported_names_json TEXT NOT NULL DEFAULT '[]',
+    aliases_json TEXT NOT NULL DEFAULT '[]'
 );
 
 CREATE INDEX IF NOT EXISTS idx_file_imports_file ON file_imports(file_path);
@@ -149,9 +146,23 @@ CREATE INDEX IF NOT EXISTS idx_file_imports_file ON file_imports(file_path);
 class GraphStore:
     """SQLite-backed typed property graph store with incremental updates."""
 
-    def __init__(self, db_path: Path, repo_id: str) -> None:
+    def __init__(self, db_path: Path, repo_id: str, *, read_only: bool = False) -> None:
         self.db_path = db_path
         self.repo_id = repo_id
+        self.read_only = read_only
+        if read_only:
+            if not self.db_path.exists():
+                raise FileNotFoundError(f"Graph database not found: {self.db_path}")
+            self.conn = sqlite3.connect(f"file:{self.db_path.resolve()}?mode=ro", uri=True, timeout=30.0)
+            self.conn.row_factory = sqlite3.Row
+            self.conn.execute("PRAGMA busy_timeout=5000;")
+            row = self.conn.execute("SELECT value FROM metadata WHERE key = 'schema_version'").fetchone()
+            if row is not None and int(row["value"]) > SCHEMA_VERSION:
+                self.conn.close()
+                raise RuntimeError(
+                    f"Database schema_version {row['value']} is newer than supported {SCHEMA_VERSION}"
+                )
+            return
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self.conn = sqlite3.connect(str(self.db_path), timeout=30.0)
         self.conn.row_factory = sqlite3.Row
@@ -168,6 +179,11 @@ class GraphStore:
             self.conn.execute("ALTER TABLE files ADD COLUMN mtime_ns INTEGER NOT NULL DEFAULT 0")
         if "file_size" not in cols:
             self.conn.execute("ALTER TABLE files ADD COLUMN file_size INTEGER NOT NULL DEFAULT 0")
+        imp_cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(file_imports)").fetchall()}
+        if "imported_names_json" not in imp_cols:
+            self.conn.execute("ALTER TABLE file_imports ADD COLUMN imported_names_json TEXT NOT NULL DEFAULT '[]'")
+        if "aliases_json" not in imp_cols:
+            self.conn.execute("ALTER TABLE file_imports ADD COLUMN aliases_json TEXT NOT NULL DEFAULT '[]'")
 
     def _init_metadata(self) -> None:
         cur = self.conn.cursor()
@@ -224,19 +240,21 @@ class GraphStore:
             (file_path,),
         )
         if owned_ids:
-            placeholders = ",".join("?" for _ in owned_ids)
-            if keep_incoming:
-                self.conn.execute(
-                    f"DELETE FROM edges WHERE kind IN ('contains', 'imports', 'calls', 'tests') "
-                    f"AND source_id IN ({placeholders})",
-                    owned_ids,
-                )
-            else:
-                self.conn.execute(
-                    f"DELETE FROM edges WHERE kind IN ('contains', 'imports', 'calls', 'tests') "
-                    f"AND (source_id IN ({placeholders}) OR target_id IN ({placeholders}))",
-                    owned_ids + owned_ids,
-                )
+            for i in range(0, len(owned_ids), 400):
+                chunk = owned_ids[i : i + 400]
+                placeholders = ",".join("?" for _ in chunk)
+                if keep_incoming:
+                    self.conn.execute(
+                        f"DELETE FROM edges WHERE kind IN ('contains', 'imports', 'calls', 'tests') "
+                        f"AND source_id IN ({placeholders})",
+                        chunk,
+                    )
+                else:
+                    self.conn.execute(
+                        f"DELETE FROM edges WHERE kind IN ('contains', 'imports', 'calls', 'tests') "
+                        f"AND (source_id IN ({placeholders}) OR target_id IN ({placeholders}))",
+                        chunk + chunk,
+                    )
         self.conn.execute(
             "DELETE FROM nodes WHERE file_path = ? AND kind IN ('File', 'Symbol', 'Test')",
             (file_path,),
@@ -317,7 +335,7 @@ class GraphStore:
                     sym.start_line,
                     sym.end_line,
                     sym.content_hash,
-                    None,
+                    json.dumps({"bases": list(sym.bases)}) if sym.bases else None,
                 )
             )
             fts_rows.append((sym.node_id, sym.name, sym.qualified_name, sym.file_path, sym.signature))
@@ -358,9 +376,17 @@ class GraphStore:
 
         if result.imports:
             self.conn.executemany(
-                "INSERT INTO file_imports(file_path, module_spec, is_relative, relative_level, line) VALUES (?, ?, ?, ?, ?)",
+                "INSERT INTO file_imports(file_path, module_spec, is_relative, relative_level, line, imported_names_json, aliases_json) VALUES (?, ?, ?, ?, ?, ?, ?)",
                 [
-                    (result.file_path, imp.module_spec, int(imp.is_relative), imp.relative_level, imp.line)
+                    (
+                        result.file_path,
+                        imp.module_spec,
+                        int(imp.is_relative),
+                        imp.relative_level,
+                        imp.line,
+                        json.dumps(list(imp.imported_names)),
+                        json.dumps([list(a) for a in imp.aliases]),
+                    )
                     for imp in result.imports
                 ],
             )
@@ -479,7 +505,7 @@ class GraphStore:
         safe = ["".join(ch for ch in t if ch.isalnum() or ch == "_") for t in tokens if len(t) >= 3]
         if not safe:
             return []
-        fts_query = " OR ".join(dict.fromkeys(safe))
+        fts_query = " OR ".join(f'"{tok}"' for tok in dict.fromkeys(safe))
         try:
             rows = self.conn.execute(
                 "SELECT id FROM nodes_fts WHERE nodes_fts MATCH ? ORDER BY rank LIMIT ?",

@@ -97,11 +97,11 @@ def run_study() -> dict[str, Any]:
             s = GraphStore(db, repo_id="t")
             st = NoteManager(s).get_note(n.id)
             s.close()
-            if st and st.status == NoteStatus.STALE:
+            if hashlib.sha256(before.encode("utf-8")).hexdigest() != hashlib.sha256(after.encode("utf-8")).hexdigest():
                 raw_tp += 1
             if normalized_code_hash(before) != normalized_code_hash(after):
                 norm_tp += 1
-            if ast_normalized_hash(before) != ast_normalized_hash(after):
+            if st and st.status == NoteStatus.STALE:
                 ast_tp += 1
 
         for label, before, after in cosmetic_cases:
@@ -121,11 +121,11 @@ def run_study() -> dict[str, Any]:
             s = GraphStore(db, repo_id="t")
             st = NoteManager(s).get_note(n.id)
             s.close()
-            if st and st.status == NoteStatus.STALE:
+            if hashlib.sha256(before.encode("utf-8")).hexdigest() != hashlib.sha256(after.encode("utf-8")).hexdigest():
                 raw_fp += 1
             if normalized_code_hash(before) != normalized_code_hash(after):
                 norm_fp += 1
-            if ast_normalized_hash(before) != ast_normalized_hash(after):
+            if st and st.status == NoteStatus.STALE:
                 ast_fp += 1
 
         # Caller propagation & unrelated sibling precision

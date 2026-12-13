@@ -21,14 +21,20 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-BENCH_ROOT = Path("/home/Vansh_1801/Desktop/Agent_Agent-benchmarks")
-FLASK_REPO = BENCH_ROOT / "repos" / "flask"
+BENCH_ROOT = Path(
+    os.environ.get(
+        "AGENT_BUDDY_BENCH_ROOT",
+        str(Path(__file__).resolve().parent.parent.parent.parent / "Agent_Agent-benchmarks"),
+    )
+)
+BENCH_REPOS = Path(os.environ.get("AGENT_BUDDY_BENCH_REPOS", str(BENCH_ROOT / "repos")))
+FLASK_REPO = BENCH_REPOS / "flask"
 FLASK_COMMIT = "49943b5a94413a530761350f04e896f76e8d620e"
-FLASK_PYTHON = BENCH_ROOT / "venv-flask" / "bin" / "python"
+FLASK_PYTHON = Path(os.environ.get("FLASK_PYTHON", str(BENCH_ROOT / "venv-flask" / "bin" / "python")))
 
-TS_REPO = BENCH_ROOT / "repos" / "typescript-eslint"
+TS_REPO = BENCH_REPOS / "typescript-eslint"
 TS_COMMIT = "9d219b51a1d7136b89735d88e9432167a8301f38"
-NODE22_BIN = "/home/Vansh_1801/.nvm/versions/node/v22.23.3/bin"
+NODE22_BIN = os.environ.get("NODE_BIN", str(Path(shutil.which("node") or "node").parent))
 
 CGRAPHY_BIN = BENCH_ROOT / "venv-cgraphy" / "bin" / "cgraphy"
 WORKTREES_DIR = BENCH_ROOT / "worktrees"

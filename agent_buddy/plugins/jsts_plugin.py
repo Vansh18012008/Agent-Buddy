@@ -133,6 +133,8 @@ class JavaScriptTypeScriptPlugin(LanguagePlugin):
     ) -> None:
         for child in node.children:
             if child.type == "export_statement":
+                if child.child_by_field_name("source") is not None:
+                    self._extract_import(child, source, rel_path, result)
                 self._walk(
                     child,
                     source,
@@ -173,17 +175,26 @@ class JavaScriptTypeScriptPlugin(LanguagePlugin):
                 if body is not None:
                     self._walk(body, source, rel_path, is_test_file, new_scope, sym_id, result)
 
-            elif child.type in {"function_declaration", "generator_function_declaration", "method_definition"}:
+            elif child.type in {"function_declaration", "generator_function_declaration", "method_definition", "function_expression"}:
                 name_node = child.child_by_field_name("name")
                 if name_node is None:
+                    if child.parent is not None and child.parent.type == "export_statement":
+                        name = "default"
+                    else:
+                        continue
+                elif child.type == "function_expression" and (
+                    child.parent is None or child.parent.type != "export_statement"
+                ):
                     continue
-                name = _node_text(name_node, source)
+                else:
+                    name = _node_text(name_node, source)
                 new_scope = [*scope_names, name]
                 qname = ".".join(new_scope)
                 start_line = child.start_point[0] + 1
                 end_line = child.end_point[0] + 1
                 kind = SymbolKind.METHOD if child.type == "method_definition" else SymbolKind.FUNCTION
-                sym_id = symbol_node_id(rel_path, qname, start_line)
+                self._occ[f"sym:{qname}"] = self._occ.get(f"sym:{qname}", 0) + 1
+                sym_id = symbol_node_id(rel_path, qname, self._occ[f"sym:{qname}"])
                 result.symbols.append(
                     SymbolRecord(
                         node_id=sym_id,
@@ -212,7 +223,8 @@ class JavaScriptTypeScriptPlugin(LanguagePlugin):
                 start_line = child.start_point[0] + 1
                 end_line = child.end_point[0] + 1
                 kind = SymbolKind.INTERFACE if child.type == "interface_declaration" else SymbolKind.TYPE
-                sym_id = symbol_node_id(rel_path, qname, start_line)
+                self._occ[f"sym:{qname}"] = self._occ.get(f"sym:{qname}", 0) + 1
+                sym_id = symbol_node_id(rel_path, qname, self._occ[f"sym:{qname}"])
                 result.symbols.append(
                     SymbolRecord(
                         node_id=sym_id,
@@ -232,6 +244,35 @@ class JavaScriptTypeScriptPlugin(LanguagePlugin):
                 self._extract_var_functions(
                     child, source, rel_path, is_test_file, scope_names, current_owner_id, result
                 )
+
+            elif child.type in {"public_field_definition", "field_definition"}:
+                name_node = child.child_by_field_name("name")
+                val_node = child.child_by_field_name("value")
+                if name_node is not None and val_node is not None and val_node.type in {"arrow_function", "function_expression"}:
+                    name = _node_text(name_node, source)
+                    new_scope = [*scope_names, name]
+                    qname = ".".join(new_scope)
+                    start_line = child.start_point[0] + 1
+                    end_line = child.end_point[0] + 1
+                    self._occ[f"sym:{qname}"] = self._occ.get(f"sym:{qname}", 0) + 1
+                    sym_id = symbol_node_id(rel_path, qname, self._occ[f"sym:{qname}"])
+                    result.symbols.append(
+                        SymbolRecord(
+                            node_id=sym_id,
+                            file_path=rel_path,
+                            name=name,
+                            qualified_name=qname,
+                            kind=SymbolKind.METHOD,
+                            signature=f"{name} = {_extract_signature(val_node, source)}",
+                            start_line=start_line,
+                            end_line=end_line,
+                            content_hash=_normalized_ast_hash(child, source),
+                            parent_node_id=current_owner_id,
+                        )
+                    )
+                    body = val_node.child_by_field_name("body")
+                    if body is not None:
+                        self._walk(body, source, rel_path, is_test_file, new_scope, sym_id, result)
 
             elif child.type == "import_statement":
                 self._extract_import(child, source, rel_path, result)
@@ -362,7 +403,7 @@ class JavaScriptTypeScriptPlugin(LanguagePlugin):
                             qualified_name=qname,
                             start_line=start_line,
                             end_line=end_line,
-                            content_hash=sha256_bytes(source[node.start_byte : node.end_byte]),
+                            content_hash=_normalized_ast_hash(node, source),
                         )
                     )
                     owner_for_body = t_id
@@ -370,6 +411,21 @@ class JavaScriptTypeScriptPlugin(LanguagePlugin):
                     owner_for_body = current_owner_id
                 for arg in named_args[1:]:
                     self._walk(arg, source, rel_path, is_test_file, new_scope, owner_for_body, result)
+                return
+
+        if base_callee == "require" and args_node is not None:
+            named_args = [c for c in args_node.named_children]
+            if named_args and named_args[0].type in {"string", "template_string"}:
+                spec = _strip_quotes(_node_text(named_args[0], source))
+                if spec:
+                    result.imports.append(
+                        ImportRef(
+                            source_file=rel_path,
+                            module_spec=spec,
+                            is_relative=spec.startswith("."),
+                            line=line,
+                        )
+                    )
                 return
 
         if fn_node.type == "identifier":

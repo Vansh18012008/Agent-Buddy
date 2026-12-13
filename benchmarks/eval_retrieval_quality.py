@@ -8,6 +8,7 @@ keyword-only baseline on the 10 frozen tasks (F1-F5, T1-T5).
 from __future__ import annotations
 
 import json
+import os
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -18,8 +19,12 @@ from agent_buddy.models import NodeKind
 from agent_buddy.retrieval import ContextRetriever, approx_tokens, tokenize_query
 from agent_buddy.store import GraphStore
 
-FLASK_REPO = Path("/home/Vansh_1801/Desktop/Agent_Agent-benchmarks/repos/flask")
-TS_REPO = Path("/home/Vansh_1801/Desktop/Agent_Agent-benchmarks/repos/typescript-eslint")
+PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
+BENCH_REPOS = Path(
+    os.environ.get("AGENT_BUDDY_BENCH_REPOS", str(PROJECT_ROOT / "Agent_Agent-benchmarks" / "repos"))
+)
+FLASK_REPO = BENCH_REPOS / "flask"
+TS_REPO = BENCH_REPOS / "typescript-eslint"
 
 GOLD_FILES: dict[str, set[str]] = {
     "F1": {"src/flask/helpers.py", "tests/test_helpers.py"},
