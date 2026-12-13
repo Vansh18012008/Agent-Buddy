@@ -1,6 +1,8 @@
-# Agent Buddy (Agent Code Graph)
+# Agent Buddy
 
-A language-independent code graph, hash-verified session memory, and graph-aware task scheduler for coding agents. It builds a typed property graph in SQLite using Tree-sitter plugins (**Python**, **JavaScript/TypeScript**, and **Go**), attaches hash-verified notes and decisions to symbols and files, serves budget-limited task context over MCP, visualizes the graph in a local web UI, and coordinates non-conflicting tasks in isolated Git worktrees.
+**Content-hash-verified persistent symbol memory and caller staleness propagation for coding agents** (MIT Licensed).
+
+Agent Buddy builds a multi-language Tree-sitter property graph in SQLite (**Python**, **JavaScript/TypeScript**, and **Go**), attaches source-hash-verified notes and architectural decisions to individual symbols and files, propagates `"check"` warnings to direct callers when callees change, and serves budget-limited task context over MCP. It also includes a local web graph viewer and an experimental `asyncio` worktree scheduler.
 
 ## Architecture
 
@@ -128,6 +130,24 @@ Measured on `Agent_Agent`, `pallets/flask`, and `typescript-eslint` (`budget=400
 | `Agent_Agent` | 31 | 172 | 18 | 2,243 | 0.074s | 418.9 files/s | 2.30ms | 6.03ms | 1.21 MB |
 | `pallets/flask` | 83 | 1,225 | 397 | 6,233 | 0.177s | 468.9 files/s | 6.23ms | 19.00ms | 3.27 MB |
 | `typescript-eslint` | 2,882 | 29,557 | 1,000 | 156,595 | 7.658s | 376.3 files/s | 212.29ms | 227.90ms | 143.79 MB |
+
+### 5. Retrieval Quality (`Recall@budget`) & Staleness Ablations (Zero-LLM)
+- **Gold-file `Recall@budget` ([eval_retrieval_quality.py](benchmarks/eval_retrieval_quality.py), [retrieval_quality.json](benchmarks/retrieval_quality.json)):** On `pallets/flask`, 2-hop PPR achieves `1.000` recall (`0.900` MRR) across `1k/2k/4k/8k` budgets vs. `0.900` (`0.800` MRR) for keyword-only matching. On `typescript-eslint` (2,882 files), cold-start keyword/PPR recall is `0.10–0.20` when natural-language task prompts do not match internal symbol names—motivating symbol-tied session notes.
+- **Controlled Staleness & False-Positive Study ([eval_staleness_ablation.py](benchmarks/eval_staleness_ablation.py), [staleness_ablation.json](benchmarks/staleness_ablation.json)):** Across 4 semantic and 4 cosmetic mutations, raw-byte hashing catches `100%` of semantic changes but triggers `100%` false-positive staleness on whitespace/comment edits, whereas whitespace/comment-normalized hashing achieves `100%` true-positive and `0%` false-positive staleness. Direct callers are accurately flagged `check` while unrelated siblings remain `fresh`.
+
+## Related Work & Positioning
+
+- **Repo-map & graph retrieval (Aider repo map, RepoGraph, CodeRAG, `cgraphy` 0.1.2):** Aider and `cgraphy` (an MIT-licensed Tree-sitter + PageRank MCP code-graph tool used as our Phase 0/4 baseline) use PageRank over AST/call graphs for structural context. Agent Buddy differentiates by tying **mutable, hash-verified session notes and decisions** to symbols and propagating `"check"` flags to direct callers upon code drift, and auto-bypassing the graph on small cold-start repositories (`<200` files).
+- **Agent scaffolds (SWE-agent, Agentless):** Focus on single-session localization and editing loops rather than persistent cross-session symbol memory with explicit staleness invalidation.
+- **Agent memory (MemGPT, Reflexion, Voyager):** Store episodic or skill memories in text/vector stores without binding memory freshness to source-code content hashes and call-graph callers.
+
+## Threats to Validity & Reproduction
+
+- **Sample size & ceiling effect:** Initial Phase 0/4/7 agent runs use `n=1` per task-condition on `agy` CLI 1.1.13, and all 10 regression tasks hit 100% focused test pass rate (ceiling effect). Multi-run (`n >= 5`) evaluations across multiple models/agents and harder benchmarks (e.g., SWE-bench Lite) are needed for statistical claims.
+- **Benchmark contamination:** `pallets/flask` and `typescript-eslint` are public repositories present in model pretraining data.
+- **Scheduler evidence:** Phase 9 currently reports a deterministic `dry-run` sanity check (`0.98s` vs. `0.723s`), not live multi-LLM worker runs.
+- **One-command reproduction (tests + zero-LLM ablations):** `./reproduce.sh`
+- **License:** [MIT](LICENSE)
 
 ## Notebook, CI & Phase Logs
 

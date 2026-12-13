@@ -1,0 +1,54 @@
+{
+  "flask": {
+    "1000": {
+      "ppr_file_recall": 1.0,
+      "keyword_file_recall": 0.9,
+      "ppr_mrr": 0.9,
+      "keyword_mrr": 0.8
+    },
+    "2000": {
+      "ppr_file_recall": 1.0,
+      "keyword_file_recall": 0.9,
+      "ppr_mrr": 0.9,
+      "keyword_mrr": 0.8
+    },
+    "4000": {
+      "ppr_file_recall": 1.0,
+      "keyword_file_recall": 0.9,
+      "ppr_mrr": 0.9,
+      "keyword_mrr": 0.8
+    },
+    "8000": {
+      "ppr_file_recall": 1.0,
+      "keyword_file_recall": 0.9,
+      "ppr_mrr": 0.9,
+      "keyword_mrr": 0.8
+    }
+  },
+  "typescript_eslint": {
+    "1000": {
+      "ppr_file_recall": 0.1,
+      "keyword_file_recall": 0.0,
+      "ppr_mrr": 0.2,
+      "keyword_mrr": 0.0
+    },
+    "2000": {
+      "ppr_file_recall": 0.1,
+      "keyword_file_recall": 0.1,
+      "ppr_mrr": 0.04,
+      "keyword_mrr": 0.1
+    },
+    "4000": {
+      "ppr_file_recall": 0.1,
+      "keyword_file_recall": 0.2,
+      "ppr_mrr": 0.1,
+      "keyword_mrr": 0.15
+    },
+    "8000": {
+      "ppr_file_recall": 0.2,
+      "keyword_file_recall": 0.2,
+      "ppr_mrr": 0.14,
+      "keyword_mrr": 0.15
+    }
+  }
+}
