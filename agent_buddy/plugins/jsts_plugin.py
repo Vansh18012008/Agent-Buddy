@@ -132,172 +132,188 @@ class JavaScriptTypeScriptPlugin(LanguagePlugin):
         result: ParseResult,
     ) -> None:
         for child in node.children:
-            if child.type == "export_statement":
-                if child.child_by_field_name("source") is not None:
-                    self._extract_import(child, source, rel_path, result)
-                self._walk(
-                    child,
-                    source,
-                    rel_path,
-                    is_test_file,
-                    scope_names,
-                    current_owner_id,
-                    result,
-                )
-                continue
+            self._visit_node(
+                child, source, rel_path, is_test_file, scope_names, current_owner_id, result
+            )
 
-            if child.type == "class_declaration":
-                name_node = child.child_by_field_name("name")
-                if name_node is None:
-                    continue
-                name = _node_text(name_node, source)
-                new_scope = [*scope_names, name]
-                qname = ".".join(new_scope)
-                start_line = child.start_point[0] + 1
-                end_line = child.end_point[0] + 1
-                bases: list[str] = []
-                for sub in child.children:
-                    if sub.type == "class_heritage":
-                        for hc in sub.named_children:
-                            if hc.type == "extends_clause":
-                                for ec in hc.named_children:
-                                    if ec.type in {"identifier", "type_identifier", "member_expression"}:
-                                        bases.append(_node_text(ec, source))
-                            elif hc.type in {"identifier", "type_identifier", "member_expression"}:
-                                bases.append(_node_text(hc, source))
-                self._occ[f"sym:{qname}"] = self._occ.get(f"sym:{qname}", 0) + 1
-                sym_id = symbol_node_id(rel_path, qname, self._occ[f"sym:{qname}"])
-                result.symbols.append(
-                    SymbolRecord(
-                        node_id=sym_id,
-                        file_path=rel_path,
-                        name=name,
-                        qualified_name=qname,
-                        kind=SymbolKind.CLASS,
-                        signature=_extract_signature(child, source),
-                        start_line=start_line,
-                        end_line=end_line,
-                        content_hash=_normalized_ast_hash(child, source),
-                        parent_node_id=current_owner_id,
-                        bases=tuple(bases),
-                    )
-                )
-                body = child.child_by_field_name("body")
-                if body is not None:
-                    self._walk(body, source, rel_path, is_test_file, new_scope, sym_id, result)
-
-            elif child.type in {"function_declaration", "generator_function_declaration", "method_definition"} or (
-                child.type in {"function_expression", "arrow_function"}
-                and child.parent is not None
-                and child.parent.type == "export_statement"
-            ):
-                name_node = child.child_by_field_name("name")
-                if name_node is None:
-                    if child.parent is not None and child.parent.type == "export_statement":
-                        name = "default"
-                    else:
-                        self._walk(child, source, rel_path, is_test_file, scope_names, current_owner_id, result)
-                        continue
-                else:
-                    name = _node_text(name_node, source)
-                new_scope = [*scope_names, name]
-                qname = ".".join(new_scope)
-                start_line = child.start_point[0] + 1
-                end_line = child.end_point[0] + 1
-                kind = SymbolKind.METHOD if child.type == "method_definition" else SymbolKind.FUNCTION
-                self._occ[f"sym:{qname}"] = self._occ.get(f"sym:{qname}", 0) + 1
-                sym_id = symbol_node_id(rel_path, qname, self._occ[f"sym:{qname}"])
-                result.symbols.append(
-                    SymbolRecord(
-                        node_id=sym_id,
-                        file_path=rel_path,
-                        name=name,
-                        qualified_name=qname,
-                        kind=kind,
-                        signature=_extract_signature(child, source),
-                        start_line=start_line,
-                        end_line=end_line,
-                        content_hash=_normalized_ast_hash(child, source),
-                        parent_node_id=current_owner_id,
-                    )
-                )
-                body = child.child_by_field_name("body")
-                if body is not None:
-                    self._walk(body, source, rel_path, is_test_file, new_scope, sym_id, result)
-
-            elif child.type in {"interface_declaration", "type_alias_declaration"}:
-                name_node = child.child_by_field_name("name")
-                if name_node is None:
-                    continue
-                name = _node_text(name_node, source)
-                new_scope = [*scope_names, name]
-                qname = ".".join(new_scope)
-                start_line = child.start_point[0] + 1
-                end_line = child.end_point[0] + 1
-                kind = SymbolKind.INTERFACE if child.type == "interface_declaration" else SymbolKind.TYPE
-                self._occ[f"sym:{qname}"] = self._occ.get(f"sym:{qname}", 0) + 1
-                sym_id = symbol_node_id(rel_path, qname, self._occ[f"sym:{qname}"])
-                result.symbols.append(
-                    SymbolRecord(
-                        node_id=sym_id,
-                        file_path=rel_path,
-                        name=name,
-                        qualified_name=qname,
-                        kind=kind,
-                        signature=_extract_signature(child, source),
-                        start_line=start_line,
-                        end_line=end_line,
-                        content_hash=_normalized_ast_hash(child, source),
-                        parent_node_id=current_owner_id,
-                    )
-                )
-
-            elif child.type in {"lexical_declaration", "variable_declaration"}:
-                self._extract_var_functions(
-                    child, source, rel_path, is_test_file, scope_names, current_owner_id, result
-                )
-
-            elif child.type in {"public_field_definition", "field_definition"}:
-                name_node = child.child_by_field_name("name")
-                val_node = child.child_by_field_name("value")
-                if name_node is not None and val_node is not None and val_node.type in {"arrow_function", "function_expression"}:
-                    name = _node_text(name_node, source)
-                    new_scope = [*scope_names, name]
-                    qname = ".".join(new_scope)
-                    start_line = child.start_point[0] + 1
-                    end_line = child.end_point[0] + 1
-                    self._occ[f"sym:{qname}"] = self._occ.get(f"sym:{qname}", 0) + 1
-                    sym_id = symbol_node_id(rel_path, qname, self._occ[f"sym:{qname}"])
-                    result.symbols.append(
-                        SymbolRecord(
-                            node_id=sym_id,
-                            file_path=rel_path,
-                            name=name,
-                            qualified_name=qname,
-                            kind=SymbolKind.METHOD,
-                            signature=f"{name} = {_extract_signature(val_node, source)}",
-                            start_line=start_line,
-                            end_line=end_line,
-                            content_hash=_normalized_ast_hash(child, source),
-                            parent_node_id=current_owner_id,
-                        )
-                    )
-                    body = val_node.child_by_field_name("body")
-                    if body is not None:
-                        self._walk(body, source, rel_path, is_test_file, new_scope, sym_id, result)
-
-            elif child.type == "import_statement":
+    def _visit_node(
+        self,
+        child: tree_sitter.Node,
+        source: bytes,
+        rel_path: str,
+        is_test_file: bool,
+        scope_names: list[str],
+        current_owner_id: str,
+        result: ParseResult,
+    ) -> None:
+        if child.type == "export_statement":
+            if child.child_by_field_name("source") is not None:
                 self._extract_import(child, source, rel_path, result)
+            self._walk(
+                child,
+                source,
+                rel_path,
+                is_test_file,
+                scope_names,
+                current_owner_id,
+                result,
+            )
+            return
 
-            elif child.type == "call_expression":
-                self._handle_call_expression(
-                    child, source, rel_path, is_test_file, scope_names, current_owner_id, result
+        if child.type == "class_declaration":
+            name_node = child.child_by_field_name("name")
+            if name_node is None:
+                return
+            name = _node_text(name_node, source)
+            new_scope = [*scope_names, name]
+            qname = ".".join(new_scope)
+            start_line = child.start_point[0] + 1
+            end_line = child.end_point[0] + 1
+            bases: list[str] = []
+            for sub in child.children:
+                if sub.type == "class_heritage":
+                    for hc in sub.named_children:
+                        if hc.type == "extends_clause":
+                            for ec in hc.named_children:
+                                if ec.type in {"identifier", "type_identifier", "member_expression"}:
+                                    bases.append(_node_text(ec, source))
+                        elif hc.type in {"identifier", "type_identifier", "member_expression"}:
+                            bases.append(_node_text(hc, source))
+            self._occ[f"sym:{qname}"] = self._occ.get(f"sym:{qname}", 0) + 1
+            sym_id = symbol_node_id(rel_path, qname, self._occ[f"sym:{qname}"])
+            result.symbols.append(
+                SymbolRecord(
+                    node_id=sym_id,
+                    file_path=rel_path,
+                    name=name,
+                    qualified_name=qname,
+                    kind=SymbolKind.CLASS,
+                    signature=_extract_signature(child, source),
+                    start_line=start_line,
+                    end_line=end_line,
+                    content_hash=_normalized_ast_hash(child, source),
+                    parent_node_id=current_owner_id,
+                    bases=tuple(bases),
                 )
+            )
+            body = child.child_by_field_name("body")
+            if body is not None:
+                self._walk(body, source, rel_path, is_test_file, new_scope, sym_id, result)
 
+        elif child.type in {"function_declaration", "generator_function_declaration", "method_definition"} or (
+            child.type in {"function_expression", "arrow_function"}
+            and child.parent is not None
+            and child.parent.type == "export_statement"
+        ):
+            name_node = child.child_by_field_name("name")
+            if name_node is None:
+                if child.parent is not None and child.parent.type == "export_statement":
+                    name = "default"
+                else:
+                    self._walk(child, source, rel_path, is_test_file, scope_names, current_owner_id, result)
+                    return
             else:
-                self._walk(
-                    child, source, rel_path, is_test_file, scope_names, current_owner_id, result
+                name = _node_text(name_node, source)
+            new_scope = [*scope_names, name]
+            qname = ".".join(new_scope)
+            start_line = child.start_point[0] + 1
+            end_line = child.end_point[0] + 1
+            kind = SymbolKind.METHOD if child.type == "method_definition" else SymbolKind.FUNCTION
+            self._occ[f"sym:{qname}"] = self._occ.get(f"sym:{qname}", 0) + 1
+            sym_id = symbol_node_id(rel_path, qname, self._occ[f"sym:{qname}"])
+            result.symbols.append(
+                SymbolRecord(
+                    node_id=sym_id,
+                    file_path=rel_path,
+                    name=name,
+                    qualified_name=qname,
+                    kind=kind,
+                    signature=_extract_signature(child, source),
+                    start_line=start_line,
+                    end_line=end_line,
+                    content_hash=_normalized_ast_hash(child, source),
+                    parent_node_id=current_owner_id,
                 )
+            )
+            body = child.child_by_field_name("body")
+            if body is not None:
+                self._visit_node(body, source, rel_path, is_test_file, new_scope, sym_id, result)
+
+        elif child.type in {"interface_declaration", "type_alias_declaration"}:
+            name_node = child.child_by_field_name("name")
+            if name_node is None:
+                return
+            name = _node_text(name_node, source)
+            new_scope = [*scope_names, name]
+            qname = ".".join(new_scope)
+            start_line = child.start_point[0] + 1
+            end_line = child.end_point[0] + 1
+            kind = SymbolKind.INTERFACE if child.type == "interface_declaration" else SymbolKind.TYPE
+            self._occ[f"sym:{qname}"] = self._occ.get(f"sym:{qname}", 0) + 1
+            sym_id = symbol_node_id(rel_path, qname, self._occ[f"sym:{qname}"])
+            result.symbols.append(
+                SymbolRecord(
+                    node_id=sym_id,
+                    file_path=rel_path,
+                    name=name,
+                    qualified_name=qname,
+                    kind=kind,
+                    signature=_extract_signature(child, source),
+                    start_line=start_line,
+                    end_line=end_line,
+                    content_hash=_normalized_ast_hash(child, source),
+                    parent_node_id=current_owner_id,
+                )
+            )
+
+        elif child.type in {"lexical_declaration", "variable_declaration"}:
+            self._extract_var_functions(
+                child, source, rel_path, is_test_file, scope_names, current_owner_id, result
+            )
+
+        elif child.type in {"public_field_definition", "field_definition"}:
+            name_node = child.child_by_field_name("name")
+            val_node = child.child_by_field_name("value")
+            if name_node is not None and val_node is not None and val_node.type in {"arrow_function", "function_expression"}:
+                name = _node_text(name_node, source)
+                new_scope = [*scope_names, name]
+                qname = ".".join(new_scope)
+                start_line = child.start_point[0] + 1
+                end_line = child.end_point[0] + 1
+                self._occ[f"sym:{qname}"] = self._occ.get(f"sym:{qname}", 0) + 1
+                sym_id = symbol_node_id(rel_path, qname, self._occ[f"sym:{qname}"])
+                result.symbols.append(
+                    SymbolRecord(
+                        node_id=sym_id,
+                        file_path=rel_path,
+                        name=name,
+                        qualified_name=qname,
+                        kind=SymbolKind.METHOD,
+                        signature=f"{name} = {_extract_signature(val_node, source)}",
+                        start_line=start_line,
+                        end_line=end_line,
+                        content_hash=_normalized_ast_hash(child, source),
+                        parent_node_id=current_owner_id,
+                    )
+                )
+                body = val_node.child_by_field_name("body")
+                if body is not None:
+                    self._visit_node(body, source, rel_path, is_test_file, new_scope, sym_id, result)
+            elif val_node is not None:
+                self._visit_node(val_node, source, rel_path, is_test_file, scope_names, current_owner_id, result)
+
+        elif child.type == "import_statement":
+            self._extract_import(child, source, rel_path, result)
+
+        elif child.type == "call_expression":
+            self._handle_call_expression(
+                child, source, rel_path, is_test_file, scope_names, current_owner_id, result
+            )
+
+        else:
+            self._walk(
+                child, source, rel_path, is_test_file, scope_names, current_owner_id, result
+            )
 
     def _extract_var_functions(
         self,
@@ -340,9 +356,9 @@ class JavaScriptTypeScriptPlugin(LanguagePlugin):
                 )
                 body = val_node.child_by_field_name("body")
                 if body is not None:
-                    self._walk(body, source, rel_path, is_test_file, new_scope, sym_id, result)
+                    self._visit_node(body, source, rel_path, is_test_file, new_scope, sym_id, result)
             else:
-                self._walk(val_node, source, rel_path, is_test_file, scope_names, current_owner_id, result)
+                self._visit_node(val_node, source, rel_path, is_test_file, scope_names, current_owner_id, result)
 
     def _extract_import(
         self,

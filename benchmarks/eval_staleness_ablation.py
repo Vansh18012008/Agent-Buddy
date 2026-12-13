@@ -16,9 +16,6 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-import tree_sitter
-import tree_sitter_python
-
 from agent_buddy.indexer import CodeIndexer
 from agent_buddy.models import NoteStatus
 from agent_buddy.notes import NoteManager

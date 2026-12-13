@@ -164,8 +164,9 @@ def create_mcp_server(repo_root: Path, db_path: Path | None = None) -> FastMCP:
     @mcp.tool()
     def reindex(full: bool = False) -> dict[str, Any]:
         """Re-index the repository and reconcile note/decision freshness."""
-        report = indexer.index(root, resolved_db, full=full)
-        return report.__dict__
+        with store_lock:
+            report = indexer.index(root, resolved_db, full=full)
+            return report.__dict__
 
     return mcp
 

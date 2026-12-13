@@ -106,7 +106,7 @@ class AntigravityAdapter(AgentAdapter):
             except json.JSONDecodeError:
                 continue
             if isinstance(ev, dict) and ev.get("event") == "result":
-                result_obj = ev.get("result", {})
+                result_obj = ev.get("result") or {}
 
         usage = result_obj.get("usage")
         token_usage = (

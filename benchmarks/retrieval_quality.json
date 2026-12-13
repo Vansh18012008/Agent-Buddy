@@ -27,27 +27,27 @@
   },
   "typescript_eslint": {
     "1000": {
-      "ppr_file_recall": 0.3,
+      "ppr_file_recall": 0.2,
       "keyword_file_recall": 0.0,
-      "ppr_mrr": 0.147,
+      "ppr_mrr": 0.055,
       "keyword_mrr": 0.0
     },
     "2000": {
       "ppr_file_recall": 0.2,
       "keyword_file_recall": 0.1,
-      "ppr_mrr": 0.122,
+      "ppr_mrr": 0.055,
       "keyword_mrr": 0.1
     },
     "4000": {
-      "ppr_file_recall": 0.3,
+      "ppr_file_recall": 0.2,
       "keyword_file_recall": 0.2,
-      "ppr_mrr": 0.144,
+      "ppr_mrr": 0.055,
       "keyword_mrr": 0.15
     },
     "8000": {
-      "ppr_file_recall": 0.3,
+      "ppr_file_recall": 0.2,
       "keyword_file_recall": 0.2,
-      "ppr_mrr": 0.144,
+      "ppr_mrr": 0.055,
       "keyword_mrr": 0.15
     }
   }

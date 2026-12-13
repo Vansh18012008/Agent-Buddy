@@ -123,7 +123,11 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "view":
-        serve_viewer(db_path=args.db, host=args.host, port=args.port)
+        try:
+            serve_viewer(db_path=args.db, host=args.host, port=args.port)
+        except FileNotFoundError as exc:
+            print(str(exc), file=sys.stderr)
+            return 2
         return 0
 
     if args.command == "context":

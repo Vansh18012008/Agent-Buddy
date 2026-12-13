@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 import time
 from pathlib import Path
@@ -15,7 +16,20 @@ from agent_buddy.models import (
     file_node_id,
 )
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
+
+_IDENT_SPLIT_RE = re.compile(r"[A-Z]+(?=[A-Z][a-z])|[A-Z]?[a-z]+|[A-Z]+|[0-9]+")
+
+
+def _fts_field(text: str) -> str:
+    """Append CamelCase/snake_case split tokens so FTS5 unicode61 matches sub-words."""
+    if not text:
+        return ""
+    parts = _IDENT_SPLIT_RE.findall(text)
+    if not parts:
+        return text
+    joined = " ".join(parts)
+    return f"{text} {joined}" if joined != text else text
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS metadata (
@@ -206,6 +220,8 @@ class GraphStore:
             cur.execute(
                 "INSERT OR REPLACE INTO metadata(key, value) VALUES ('v3_rehash_pending', '1')"
             )
+        if row is not None and int(row["value"]) < 4:
+            self._rebuild_fts()
         cur.execute(
             "INSERT OR REPLACE INTO metadata(key, value) VALUES ('schema_version', ?)",
             (str(SCHEMA_VERSION),),
@@ -215,6 +231,32 @@ class GraphStore:
             (self.repo_id,),
         )
         self.conn.commit()
+
+    def _rebuild_fts(self) -> None:
+        """Rebuild nodes_fts and fts_map from nodes with CamelCase/snake_case expansion."""
+        self.conn.execute("DELETE FROM nodes_fts")
+        self.conn.execute("DELETE FROM fts_map")
+        rows = self.conn.execute(
+            "SELECT id, name, qualified_name, file_path, signature FROM nodes WHERE kind IN ('File', 'Symbol', 'Test')"
+        ).fetchall()
+        if not rows:
+            return
+        self.conn.executemany(
+            "INSERT INTO nodes_fts(id, name, qualified_name, file_path, signature) VALUES (?, ?, ?, ?, ?)",
+            [
+                (
+                    r["id"],
+                    _fts_field(r["name"] or ""),
+                    _fts_field(r["qualified_name"] or ""),
+                    r["file_path"] or "",
+                    r["signature"] or "",
+                )
+                for r in rows
+            ],
+        )
+        self.conn.execute(
+            "INSERT INTO fts_map(file_path, fts_rowid) SELECT file_path, rowid FROM nodes_fts"
+        )
 
     def close(self) -> None:
         self.conn.close()
@@ -330,7 +372,13 @@ class GraphStore:
             )
         ]
         fts_rows: list[tuple[str, str, str, str, str]] = [
-            (f_id, Path(result.file_path).name, result.file_path, result.file_path, "")
+            (
+                f_id,
+                _fts_field(Path(result.file_path).name),
+                _fts_field(result.file_path),
+                result.file_path,
+                "",
+            )
         ]
         for sym in result.symbols:
             node_rows.append(
@@ -348,7 +396,9 @@ class GraphStore:
                     json.dumps({"bases": list(sym.bases)}) if sym.bases else None,
                 )
             )
-            fts_rows.append((sym.node_id, sym.name, sym.qualified_name, sym.file_path, sym.signature))
+            fts_rows.append(
+                (sym.node_id, _fts_field(sym.name), _fts_field(sym.qualified_name), sym.file_path, sym.signature)
+            )
         for tst in result.tests:
             node_rows.append(
                 (
@@ -365,7 +415,9 @@ class GraphStore:
                     json.dumps({"last_result": tst.last_result}),
                 )
             )
-            fts_rows.append((tst.node_id, tst.name, tst.qualified_name, tst.file_path, ""))
+            fts_rows.append(
+                (tst.node_id, _fts_field(tst.name), _fts_field(tst.qualified_name), tst.file_path, "")
+            )
 
         self.conn.executemany(
             """
@@ -461,6 +513,32 @@ class GraphStore:
             (str(time.time()),),
         )
         self.conn.commit()
+
+    def _rebuild_fts(self) -> None:
+        """Rebuild nodes_fts and fts_map from nodes with CamelCase/snake_case expansion."""
+        self.conn.execute("DELETE FROM nodes_fts")
+        self.conn.execute("DELETE FROM fts_map")
+        rows = self.conn.execute(
+            "SELECT id, name, qualified_name, file_path, signature FROM nodes WHERE kind IN ('File', 'Symbol', 'Test')"
+        ).fetchall()
+        if not rows:
+            return
+        self.conn.executemany(
+            "INSERT INTO nodes_fts(id, name, qualified_name, file_path, signature) VALUES (?, ?, ?, ?, ?)",
+            [
+                (
+                    r["id"],
+                    _fts_field(r["name"] or ""),
+                    _fts_field(r["qualified_name"] or ""),
+                    r["file_path"] or "",
+                    r["signature"] or "",
+                )
+                for r in rows
+            ],
+        )
+        self.conn.execute(
+            "INSERT INTO fts_map(file_path, fts_rowid) SELECT file_path, rowid FROM nodes_fts"
+        )
 
     def get_all_nodes_for_linking(self) -> list[dict[str, Any]]:
         rows = self.conn.execute(

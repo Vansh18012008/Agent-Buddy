@@ -300,10 +300,30 @@ class CodeIndexer:
                 new_sym_set = {(s.node_id, s.name, s.qualified_name, s.bases) for s in result.symbols}
                 if not full:
                     old_sym_set = old_syms_by_file.get(rel_path, set())
-                    old_bases_map = {nid: b for nid, _, _, b in old_sym_set}
-                    new_bases_map = {nid: b for nid, _, _, b in new_sym_set}
+                    old_bases_map = {nid: b for nid, _, _, b in old_sym_set if b}
+                    new_bases_map = {nid: b for nid, _, _, b in new_sym_set if b}
                     if old_bases_map != new_bases_map:
                         bases_changed = True
+                    elif new_bases_map:
+                        old_imp_rows = store.conn.execute(
+                            "SELECT module_spec, imported_names_json, aliases_json FROM file_imports WHERE file_path = ? ORDER BY line",
+                            (rel_path,),
+                        ).fetchall()
+                        # Compare against newly parsed imports below after upsert or directly here:
+                        old_imps = [
+                            (r["module_spec"], r["imported_names_json"], r["aliases_json"])
+                            for r in old_imp_rows
+                        ]
+                        new_imps = [
+                            (
+                                imp.module_spec,
+                                json.dumps(list(imp.imported_names)),
+                                json.dumps([list(a) for a in imp.aliases]),
+                            )
+                            for imp in result.imports
+                        ]
+                        if old_imps != new_imps:
+                            bases_changed = True
                     for _, sname, _, _ in old_sym_set ^ new_sym_set:
                         sym_diff_names.add(sname)
                 store.upsert_parsed_file(result, skip_delete=full)
@@ -463,25 +483,27 @@ class CodeIndexer:
         all_file_paths = set(file_nodes.keys())
         files_to_resolve = sorted(target_set & all_file_paths) if target_set is not None else sorted(all_file_paths)
 
+        go_files_by_dir: dict[str, list[str]] = {}
+        for f in sorted(all_file_paths):
+            if f.endswith(".go"):
+                go_files_by_dir.setdefault(PurePosixPath(f).parent.as_posix(), []).append(f)
+
         imports_by_file: dict[str, list[dict]] = {}
         calls_by_file: dict[str, list[dict]] = {}
-        # Load all file_imports when class_bases_by_file is present so transitive MRO can inspect ancestor files' imports/aliases
-        if target_set is None or class_bases_by_file:
+        if target_set is None:
             for r in store.conn.execute("SELECT file_path, module_spec, is_relative, relative_level, line, imported_names_json, aliases_json FROM file_imports").fetchall():
                 imports_by_file.setdefault(r["file_path"], []).append(dict(r))
-        if target_set is None:
             for r in store.conn.execute("SELECT caller_id, callee_name, is_dynamic, target_raw, file_path, line FROM call_sites").fetchall():
                 calls_by_file.setdefault(r["file_path"], []).append(dict(r))
         else:
             for i in range(0, len(files_to_resolve), 400):
                 chunk = files_to_resolve[i : i + 400]
                 ph = ",".join("?" for _ in chunk)
-                if not class_bases_by_file:
-                    for r in store.conn.execute(
-                        f"SELECT file_path, module_spec, is_relative, relative_level, line, imported_names_json, aliases_json FROM file_imports WHERE file_path IN ({ph})",
-                        chunk,
-                    ).fetchall():
-                        imports_by_file.setdefault(r["file_path"], []).append(dict(r))
+                for r in store.conn.execute(
+                    f"SELECT file_path, module_spec, is_relative, relative_level, line, imported_names_json, aliases_json FROM file_imports WHERE file_path IN ({ph})",
+                    chunk,
+                ).fetchall():
+                    imports_by_file.setdefault(r["file_path"], []).append(dict(r))
                 for r in store.conn.execute(
                     f"SELECT caller_id, callee_name, is_dynamic, target_raw, file_path, line FROM call_sites WHERE file_path IN ({ph})",
                     chunk,
@@ -490,19 +512,32 @@ class CodeIndexer:
 
         imported_files_by_file: dict[str, list[str]] = {}
         aliases_by_file: dict[str, dict[str, str]] = {}
-        for fpath_i in all_file_paths:
-            if fpath_i not in files_to_resolve and not class_bases_by_file:
-                continue
-            fnode_i = file_nodes[fpath_i]
+
+        def _ensure_file_imports_and_aliases(fpath_i: str) -> tuple[list[str], dict[str, str]]:
+            if fpath_i in imported_files_by_file:
+                return imported_files_by_file[fpath_i], aliases_by_file[fpath_i]
+            fnode_i = file_nodes.get(fpath_i)
+            if fnode_i is None:
+                imported_files_by_file[fpath_i] = []
+                aliases_by_file[fpath_i] = {}
+                return [], {}
             extra_i = json.loads(fnode_i["extra_json"] or "{}")
             lang_i = extra_i.get("language", "")
             imp_targets: list[str] = []
             al_map: dict[str, str] = {}
             if lang_i == "go":
                 pkg_dir = PurePosixPath(fpath_i).parent.as_posix()
-                for cand in sorted(all_file_paths):
-                    if cand != fpath_i and cand.endswith(".go") and PurePosixPath(cand).parent.as_posix() == pkg_dir:
+                for cand in go_files_by_dir.get(pkg_dir, ()):
+                    if cand != fpath_i:
                         imp_targets.append(cand)
+            if fpath_i not in imports_by_file and target_set is not None:
+                imports_by_file[fpath_i] = [
+                    dict(r)
+                    for r in store.conn.execute(
+                        "SELECT file_path, module_spec, is_relative, relative_level, line, imported_names_json, aliases_json FROM file_imports WHERE file_path = ?",
+                        (fpath_i,),
+                    ).fetchall()
+                ]
             for imp in imports_by_file.get(fpath_i, ()):
                 try:
                     for al, orig in json.loads(imp.get("aliases_json") or "[]"):
@@ -514,6 +549,7 @@ class CodeIndexer:
                         imp_targets.append(tf)
             imported_files_by_file[fpath_i] = imp_targets
             aliases_by_file[fpath_i] = al_map
+            return imp_targets, al_map
 
         for fpath in files_to_resolve:
             fnode = file_nodes[fpath]
@@ -521,8 +557,7 @@ class CodeIndexer:
             lang = extra.get("language", "")
             is_test_file = bool(extra.get("is_test_file", False))
             f_id = fnode["id"]
-            imported_target_files = imported_files_by_file.get(fpath, [])
-            aliases_map = aliases_by_file.get(fpath, {})
+            imported_target_files, aliases_map = _ensure_file_imports_and_aliases(fpath)
 
             for imp in imports_by_file.get(fpath, ()):
                 target_files_imp = self._resolve_imports(fpath, lang, imp, all_file_paths)
@@ -580,8 +615,7 @@ class CodeIndexer:
                     symbols_by_name,
                     class_bases_by_file=class_bases_by_file,
                     aliases_map=aliases_map,
-                    imported_files_by_file=imported_files_by_file,
-                    aliases_by_file=aliases_by_file,
+                    get_file_imports_and_aliases=_ensure_file_imports_and_aliases,
                 )
                 edges.append(
                     EdgeRecord(
@@ -702,8 +736,7 @@ class CodeIndexer:
         symbols_by_name: dict[str, list[tuple[str, str]]],
         class_bases_by_file: dict[str, dict[str, list[str]]] | None = None,
         aliases_map: dict[str, str] | None = None,
-        imported_files_by_file: dict[str, list[str]] | None = None,
-        aliases_by_file: dict[str, dict[str, str]] | None = None,
+        get_file_imports_and_aliases: Any = None,
     ) -> tuple[str | None, Confidence]:
         if not callee:
             return None, Confidence.UNKNOWN
@@ -743,14 +776,17 @@ class CodeIndexer:
                         cand = f"{cq}.{short_name}"
                         if cand in qname_by_file.get(cf, {}):
                             return qname_by_file[cf][cand], Confidence.EXACT
+                        cf_imps, cf_aliases = (
+                            get_file_imports_and_aliases(cf)
+                            if get_file_imports_and_aliases is not None
+                            else (imported_files, aliases_map or {})
+                        )
                         for bname in class_bases_by_file.get(cf, {}).get(cq, ()):
                             b_short = bname.split(".")[-1]
-                            cf_aliases = (aliases_by_file or {}).get(cf, aliases_map or {})
                             if cf_aliases and b_short in cf_aliases:
                                 b_short = cf_aliases[b_short].split(".")[-1]
                             if b_short in qname_by_file.get(cf, {}):
                                 queue.append((cf, b_short))
-                            cf_imps = (imported_files_by_file or {}).get(cf, imported_files)
                             for imp_f in cf_imps:
                                 if b_short in qname_by_file.get(imp_f, {}):
                                     queue.append((imp_f, b_short))

@@ -473,3 +473,72 @@ def test_3hop_mro_multi_import_subscript_base_and_dead_note_non_resurrection(tmp
     got = NoteManager(store).get_note(n_dead.id)
     assert got.target_id == "sym:dead.py:temp_fn" and got.status == NoteStatus.DELETED_TARGET
     store.close()
+
+
+def test_jsts_const_require_expression_arrows_and_field_initializers(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "helper.ts").write_text("export function computeTotal(x: number) { return x; }\nexport function initHelper() { return 1; }\n", encoding="utf-8")
+    (repo / "main.ts").write_text(
+        "const mod = require('./helper');\n"
+        "const res = computeTotal(5);\n"
+        "const f = (x: number) => computeTotal(x);\n"
+        "export class C {\n"
+        "  x = initHelper();\n"
+        "  g = () => computeTotal(2);\n"
+        "}\n"
+        "export default () => computeTotal(3);\n",
+        encoding="utf-8",
+    )
+    db = tmp_path / "g.sqlite"
+    CodeIndexer().index(repo, db, full=True)
+    store = GraphStore(db, repo_id="test")
+    imps = [
+        r["target_id"]
+        for r in store.conn.execute("SELECT target_id FROM edges WHERE source_id = 'file:main.ts' AND kind = 'imports'").fetchall()
+    ]
+    assert "file:helper.ts" in imps
+    call_edges = {
+        (r["source_id"], r["target_id"])
+        for r in store.conn.execute("SELECT source_id, target_id FROM edges WHERE file_path = 'main.ts' AND kind = 'calls'").fetchall()
+    }
+    assert ("file:main.ts", "sym:helper.ts:computeTotal") in call_edges
+    assert ("sym:main.ts:f", "sym:helper.ts:computeTotal") in call_edges
+    assert ("sym:main.ts:C", "sym:helper.ts:initHelper") in call_edges
+    assert ("sym:main.ts:C.g", "sym:helper.ts:computeTotal") in call_edges
+    assert ("sym:main.ts:default", "sym:helper.ts:computeTotal") in call_edges
+    store.close()
+
+
+def test_fts_camelcase_retrieval_reverted_stale_recovery_and_cli_view(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    mod = repo / "ctx.py"
+    mod.write_text("class RequestContext:\n    pass\n\nclass BlockScope:\n    pass\n\ndef work():\n    return 1\n", encoding="utf-8")
+    db = tmp_path / "g.sqlite"
+    indexer = CodeIndexer()
+    indexer.index(repo, db, full=True)
+
+    store = GraphStore(db, repo_id="test")
+    # Natural-language split queries must match CamelCase symbols via FTS5
+    ctx1 = ContextRetriever(store, repo).get_context("nested request context", budget=4000)
+    assert any(s["qualified_name"] == "RequestContext" for s in ctx1["signatures"])
+    ctx2 = ContextRetriever(store, repo).get_context("block scope", budget=4000)
+    assert any(s["qualified_name"] == "BlockScope" for s in ctx2["signatures"])
+
+    # Reverted edit must recover stale -> fresh
+    n = NoteManager(store).save_note("sym:ctx.py:work", "Returns 1")
+    store.close()
+    mod.write_text("class RequestContext:\n    pass\n\nclass BlockScope:\n    pass\n\ndef work():\n    return 2\n", encoding="utf-8")
+    indexer.index(repo, db, full=False)
+    store = GraphStore(db, repo_id="test")
+    assert NoteManager(store).get_note(n.id).status == NoteStatus.STALE
+    store.close()
+    mod.write_text("class RequestContext:\n    pass\n\nclass BlockScope:\n    pass\n\ndef work():\n    return 1\n", encoding="utf-8")
+    indexer.index(repo, db, full=False)
+    store = GraphStore(db, repo_id="test")
+    assert NoteManager(store).get_note(n.id).status == NoteStatus.FRESH
+    store.close()
+
+    # cli view on missing DB returns 2 cleanly
+    assert cli_main(["view", str(tmp_path / "missing.sqlite")]) == 2

@@ -400,7 +400,7 @@ class NoteManager:
                     )
                     counts["stale"] += 1
                 changed_or_deleted.add(tid)
-            elif row["status"] == NoteStatus.DELETED_TARGET.value:
+            elif row["status"] in {NoteStatus.DELETED_TARGET.value, NoteStatus.STALE.value}:
                 conn.execute(
                     "UPDATE notes SET status = ?, updated_at = ? WHERE id = ?",
                     (NoteStatus.FRESH.value, now, row["id"]),
@@ -456,7 +456,7 @@ class NoteManager:
                         (json.dumps({"target_id": tid, "status": NoteStatus.STALE.value}), row["id"]),
                     )
                 changed_or_deleted.add(tid)
-            elif row["status"] == NoteStatus.DELETED_TARGET.value:
+            elif row["status"] in {NoteStatus.DELETED_TARGET.value, NoteStatus.STALE.value}:
                 conn.execute(
                     "UPDATE decisions SET status = ?, updated_at = ? WHERE id = ?",
                     (NoteStatus.FRESH.value, now, row["id"]),
