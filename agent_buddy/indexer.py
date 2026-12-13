@@ -230,7 +230,9 @@ class CodeIndexer:
     def _build_all_edges(self, store: GraphStore) -> list[EdgeRecord]:
         nodes = store.get_all_nodes_for_linking()
         file_nodes: dict[str, dict] = {}
-        symbols_by_file: dict[str, dict[str, str]] = {}
+        qname_by_file: dict[str, dict[str, str]] = {}
+        names_by_file: dict[str, dict[str, list[str]]] = {}
+        node_qname_by_id: dict[str, str] = {}
         symbols_by_name: dict[str, list[tuple[str, str]]] = {}
         test_nodes: dict[str, dict] = {}
         edges: list[EdgeRecord] = []
@@ -239,8 +241,9 @@ class CodeIndexer:
             if n["kind"] == NodeKind.FILE.value:
                 file_nodes[n["file_path"]] = n
             elif n["kind"] == NodeKind.SYMBOL.value:
-                symbols_by_file.setdefault(n["file_path"], {})[n["name"]] = n["id"]
-                symbols_by_file[n["file_path"]][n["qualified_name"]] = n["id"]
+                qname_by_file.setdefault(n["file_path"], {})[n["qualified_name"]] = n["id"]
+                names_by_file.setdefault(n["file_path"], {}).setdefault(n["name"], []).append(n["id"])
+                node_qname_by_id[n["id"]] = n["qualified_name"]
                 symbols_by_name.setdefault(n["name"], []).append((n["id"], n["file_path"]))
             elif n["kind"] == NodeKind.TEST.value:
                 test_nodes[n["id"]] = n
@@ -253,7 +256,7 @@ class CodeIndexer:
                 qname = n["qualified_name"]
                 if "." in qname and n["kind"] == NodeKind.SYMBOL.value:
                     parent_qname = qname.rsplit(".", 1)[0]
-                    parent_id = symbols_by_file.get(n["file_path"], {}).get(parent_qname, f_id)
+                    parent_id = qname_by_file.get(n["file_path"], {}).get(parent_qname, f_id)
                 edges.append(
                     EdgeRecord(
                         source_id=parent_id,
@@ -321,7 +324,13 @@ class CodeIndexer:
                     continue
 
                 target_id, conf = self._resolve_call(
-                    fpath, callee, imported_target_files, symbols_by_file, symbols_by_name
+                    fpath,
+                    callee,
+                    node_qname_by_id.get(caller_id, ""),
+                    imported_target_files,
+                    qname_by_file,
+                    names_by_file,
+                    symbols_by_name,
                 )
                 edges.append(
                     EdgeRecord(
@@ -401,29 +410,52 @@ class CodeIndexer:
         self,
         source_file: str,
         callee: str,
+        caller_qname: str,
         imported_files: list[str],
-        symbols_by_file: dict[str, dict[str, str]],
+        qname_by_file: dict[str, dict[str, str]],
+        names_by_file: dict[str, dict[str, list[str]]],
         symbols_by_name: dict[str, list[tuple[str, str]]],
     ) -> tuple[str | None, Confidence]:
         if not callee:
             return None, Confidence.UNKNOWN
 
-        # 1. Exact match in same file
-        local_map = symbols_by_file.get(source_file, {})
-        if callee in local_map:
-            return local_map[callee], Confidence.EXACT
+        local_qnames = qname_by_file.get(source_file, {})
+        local_names = names_by_file.get(source_file, {})
+
+        # 1. Exact qualified name match in same file
+        if callee in local_qnames:
+            return local_qnames[callee], Confidence.EXACT
 
         short_name = callee.split(".")[-1]
-        if callee.startswith(("self.", "this.")) and short_name in local_map:
-            return local_map[short_name], Confidence.EXACT
 
-        # 2. Match in directly imported files
+        # 2. self./this./cls. calls: resolve within the caller's own enclosing class only
+        if callee.startswith(("self.", "this.", "cls.")):
+            if "." in caller_qname:
+                cls_qname = caller_qname.rsplit(".", 1)[0]
+                candidate_qname = f"{cls_qname}.{short_name}"
+                if candidate_qname in local_qnames:
+                    return local_qnames[candidate_qname], Confidence.EXACT
+            return None, Confidence.UNKNOWN
+
+        has_receiver = "." in callee
+
+        # 3. Bare call in same file: exact only when unambiguous in the file
+        if not has_receiver:
+            local_hits = local_names.get(callee, [])
+            if len(local_hits) == 1:
+                return local_hits[0], Confidence.EXACT
+            if len(local_hits) > 1:
+                return local_hits[0], Confidence.HEURISTIC
+
+        # 4. Imported files: bare call -> exact when unambiguous; receiver call -> heuristic
         for imp_file in imported_files:
-            imp_map = symbols_by_file.get(imp_file, {})
-            if short_name in imp_map:
-                return imp_map[short_name], Confidence.EXACT
+            imp_names = names_by_file.get(imp_file, {})
+            hits = imp_names.get(short_name, [])
+            if hits:
+                conf = Confidence.HEURISTIC if (has_receiver or len(hits) > 1) else Confidence.EXACT
+                return hits[0], conf
 
-        # 3. Unique global name match -> heuristic
+        # 5. Unique global name match -> heuristic
         candidates = symbols_by_name.get(short_name, [])
         if len(candidates) == 1:
             return candidates[0][0], Confidence.HEURISTIC

@@ -1,49 +1,49 @@
 [
   {
     "repo": "Agent_Agent",
-    "unknown_calls_total": 1533,
+    "unknown_calls_total": 1592,
     "unknown_breakdown": {
-      "unresolved_member_call": 856,
-      "builtin_or_test_api": 398,
-      "chained_member_call": 178,
+      "unresolved_member_call": 894,
+      "builtin_or_test_api": 409,
+      "chained_member_call": 186,
       "unresolved_bare_call": 67,
-      "string_bracket_member": 14,
+      "string_bracket_member": 16,
       "dynamic_or_computed": 20
     },
-    "known_called_symbols": 163,
+    "known_called_symbols": 161,
     "caller_fanin_median": 1,
-    "caller_fanin_p95": 9,
-    "caller_fanin_max": 35
+    "caller_fanin_p95": 11,
+    "caller_fanin_max": 37
   },
   {
     "repo": "pallets/flask",
-    "unknown_calls_total": 2408,
+    "unknown_calls_total": 2469,
     "unknown_breakdown": {
       "unresolved_bare_call": 273,
-      "unresolved_member_call": 1568,
-      "dynamic_or_computed": 42,
+      "unresolved_member_call": 1627,
+      "dynamic_or_computed": 43,
       "builtin_or_test_api": 401,
-      "chained_member_call": 77,
+      "chained_member_call": 78,
       "string_bracket_member": 47
     },
-    "known_called_symbols": 270,
+    "known_called_symbols": 254,
     "caller_fanin_median": 1.0,
-    "caller_fanin_p95": 11,
+    "caller_fanin_p95": 13,
     "caller_fanin_max": 45
   },
   {
     "repo": "typescript-eslint",
-    "unknown_calls_total": 84789,
+    "unknown_calls_total": 84936,
     "unknown_breakdown": {
       "unresolved_bare_call": 13555,
-      "builtin_or_test_api": 5035,
-      "dynamic_or_computed": 2128,
-      "string_bracket_member": 57119,
-      "chained_member_call": 2028,
-      "unresolved_member_call": 4924
+      "builtin_or_test_api": 5033,
+      "dynamic_or_computed": 1084,
+      "string_bracket_member": 56986,
+      "chained_member_call": 133,
+      "unresolved_member_call": 8145
     },
-    "known_called_symbols": 10323,
-    "caller_fanin_median": 1,
+    "known_called_symbols": 10292,
+    "caller_fanin_median": 1.0,
     "caller_fanin_p95": 5,
     "caller_fanin_max": 409
   }

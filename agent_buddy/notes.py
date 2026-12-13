@@ -333,6 +333,10 @@ class NoteManager:
                         (new_tid, NoteStatus.FRESH.value, now, row["id"]),
                     )
                     conn.execute(
+                        "UPDATE nodes SET extra_json = ? WHERE id = ?",
+                        (json.dumps({"target_id": new_tid, "status": NoteStatus.FRESH.value}), row["id"]),
+                    )
+                    conn.execute(
                         "UPDATE edges SET target_id = ?, target_raw = ? WHERE source_id = ? AND kind = 'describes'",
                         (new_tid, new_tid, row["id"]),
                     )
@@ -353,11 +357,27 @@ class NoteManager:
                     counts["stale"] += 1
                 changed_or_deleted.add(tid)
 
-        # Also update Decision freshness
+        # Also update Decision freshness (with move/rename recovery)
         decisions = conn.execute("SELECT id, target_id, target_hash, status FROM decisions").fetchall()
         for row in decisions:
             tid = row["target_id"]
             if tid not in node_hashes:
+                candidates = by_hash.get(row["target_hash"], [])
+                if len(candidates) == 1:
+                    new_tid = candidates[0]
+                    conn.execute(
+                        "UPDATE decisions SET target_id = ?, status = ?, updated_at = ? WHERE id = ?",
+                        (new_tid, NoteStatus.FRESH.value, now, row["id"]),
+                    )
+                    conn.execute(
+                        "UPDATE nodes SET extra_json = ? WHERE id = ?",
+                        (json.dumps({"target_id": new_tid, "status": NoteStatus.FRESH.value}), row["id"]),
+                    )
+                    conn.execute(
+                        "UPDATE edges SET target_id = ?, target_raw = ? WHERE source_id = ? AND kind = 'constrains'",
+                        (new_tid, new_tid, row["id"]),
+                    )
+                    continue
                 if row["status"] != NoteStatus.DELETED_TARGET.value:
                     conn.execute(
                         "UPDATE decisions SET status = ?, updated_at = ? WHERE id = ?",

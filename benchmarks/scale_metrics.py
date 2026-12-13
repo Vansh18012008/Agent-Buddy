@@ -41,6 +41,7 @@ REPOS: list[tuple[str, Path, list[str]]] = [
 def measure_repo(name: str, repo_root: Path, queries: list[str], repeats: int = 3) -> dict[str, Any]:
     full_times: list[float] = []
     noop_times: list[float] = []
+    one_change_times: list[float] = []
     stats: dict[str, Any] = {}
     query_metrics: list[dict[str, Any]] = []
     full_rep = None
@@ -60,6 +61,20 @@ def measure_repo(name: str, repo_root: Path, queries: list[str], repeats: int = 
             t1 = time.perf_counter()
             noop_rep = indexer.index(repo_root, db_path, full=False)
             noop_times.append(round((time.perf_counter() - t1) * 1000, 2))
+
+            # Measure 1-file-changed incremental re-index (invalidate 1 file's hash/mtime in DB)
+            s_tmp = GraphStore(db_path, repo_id=name)
+            first_f = s_tmp.conn.execute("SELECT file_path FROM files LIMIT 1").fetchone()
+            if first_f is not None:
+                s_tmp.conn.execute(
+                    "UPDATE files SET content_hash = 'dirty', mtime_ns = 0 WHERE file_path = ?",
+                    (first_f["file_path"],),
+                )
+                s_tmp.conn.commit()
+            s_tmp.close()
+            t2 = time.perf_counter()
+            indexer.index(repo_root, db_path, full=False)
+            one_change_times.append(round((time.perf_counter() - t2) * 1000, 2))
 
             if rep_idx == repeats - 1:
                 store = GraphStore(db_path, repo_id=name)
@@ -88,6 +103,7 @@ def measure_repo(name: str, repo_root: Path, queries: list[str], repeats: int = 
     assert full_rep is not None and noop_rep is not None
     full_s = round(statistics.median(full_times), 3)
     noop_ms = round(statistics.median(noop_times), 2)
+    one_change_ms = round(statistics.median(one_change_times), 2) if one_change_times else 0.0
     latencies = [qm["latency_ms"] for qm in query_metrics]
     symbols_count = stats["nodes"].get("Symbol", 0)
     tests_count = stats["nodes"].get("Test", 0)
@@ -106,6 +122,7 @@ def measure_repo(name: str, repo_root: Path, queries: list[str], repeats: int = 
         "files_per_second": round(full_rep.total_files_seen / max(0.001, full_s), 1),
         "symbols_per_second": round(symbols_count / max(0.001, full_s), 1),
         "noop_incremental_ms": noop_ms,
+        "one_file_changed_ms": one_change_ms,
         "noop_skipped": noop_rep.skipped_unchanged,
         "db_size_mb": db_mb,
         "edges_breakdown": stats["edges"],

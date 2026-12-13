@@ -282,3 +282,66 @@ def test_impact_tests_for_why_and_untrusted_note_label(tmp_path: Path) -> None:
     assert ctx["fresh_notes"][0]["untrusted_prior_agent_output"] is True
     assert ctx["fresh_notes"][0]["session_id"] == "s1"
     store.close()
+
+
+def test_self_method_same_file_collision_and_receiver_heuristic(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "helpers.py").write_text("def get():\n    return 1\n", encoding="utf-8")
+    (repo / "classes.py").write_text(
+        "from helpers import get\n\n"
+        "class A:\n"
+        "    def run(self):\n        return 1\n"
+        "    def go(self):\n        return self.run()\n\n"
+        "class B:\n"
+        "    def run(self):\n        return 2\n"
+        "    def go(self):\n        return self.run()\n\n"
+        "def use_session(session):\n"
+        "    return session.get()\n",
+        encoding="utf-8",
+    )
+    db = tmp_path / "g.sqlite"
+    CodeIndexer().index(repo, db, full=True)
+
+    store = GraphStore(db, repo_id="test")
+    edges = store.conn.execute(
+        "SELECT source_id, target_id, confidence FROM edges WHERE kind = 'calls' AND file_path = 'classes.py'"
+    ).fetchall()
+    by_src = {r["source_id"]: (r["target_id"], r["confidence"]) for r in edges}
+    assert by_src["sym:classes.py:A.go"] == ("sym:classes.py:A.run", "exact")
+    assert by_src["sym:classes.py:B.go"] == ("sym:classes.py:B.run", "exact")
+    assert by_src["sym:classes.py:use_session"] == ("sym:helpers.py:get", "heuristic")
+    store.close()
+
+
+def test_decision_move_recovery_and_schema_downgrade_guard(tmp_path: Path) -> None:
+    import sqlite3
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    fn_code = "def portable_fn(x: int) -> int:\n    return x * 3\n"
+    (repo / "old_mod.py").write_text(fn_code, encoding="utf-8")
+    db = tmp_path / "g.sqlite"
+    indexer = CodeIndexer()
+    indexer.index(repo, db, full=True)
+
+    store = GraphStore(db, repo_id="test")
+    dec = NoteManager(store).save_decision("sym:old_mod.py:portable_fn", "Keep pure", "No I/O")
+    store.close()
+
+    (repo / "old_mod.py").unlink()
+    (repo / "new_mod.py").write_text(fn_code, encoding="utf-8")
+    indexer.index(repo, db, full=False)
+
+    store = GraphStore(db, repo_id="test")
+    decs = NoteManager(store).list_decisions(target_id="sym:new_mod.py:portable_fn")
+    assert len(decs) == 1 and decs[0].id == dec.id and decs[0].status.value == "fresh"
+    store.close()
+
+    # Future schema version must refuse to open
+    raw = sqlite3.connect(str(db))
+    raw.execute("UPDATE metadata SET value = '999' WHERE key = 'schema_version'")
+    raw.commit()
+    raw.close()
+    with pytest.raises(RuntimeError, match="newer than supported"):
+        GraphStore(db, repo_id="test")

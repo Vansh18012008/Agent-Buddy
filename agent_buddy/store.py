@@ -138,6 +138,11 @@ class GraphStore:
 
     def _init_metadata(self) -> None:
         cur = self.conn.cursor()
+        row = cur.execute("SELECT value FROM metadata WHERE key = 'schema_version'").fetchone()
+        if row is not None and int(row["value"]) > SCHEMA_VERSION:
+            raise RuntimeError(
+                f"Database schema_version {row['value']} is newer than supported {SCHEMA_VERSION}"
+            )
         cur.execute(
             "INSERT OR REPLACE INTO metadata(key, value) VALUES ('schema_version', ?)",
             (str(SCHEMA_VERSION),),

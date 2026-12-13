@@ -368,7 +368,17 @@ class JavaScriptTypeScriptPlugin(LanguagePlugin):
             else:
                 result.calls.append(CallRef(caller_node_id=current_owner_id, callee_name=callee_raw, line=line))
         elif fn_node.type == "member_expression":
-            result.calls.append(CallRef(caller_node_id=current_owner_id, callee_name=callee_raw, line=line))
+            obj_node = fn_node.child_by_field_name("object")
+            prop_node = fn_node.child_by_field_name("property")
+            if (
+                obj_node is not None
+                and prop_node is not None
+                and (obj_node.type == "call_expression" or "\n" in callee_raw or len(callee_raw) > 120)
+            ):
+                compact_callee = f"?.{_node_text(prop_node, source)}"
+            else:
+                compact_callee = callee_raw
+            result.calls.append(CallRef(caller_node_id=current_owner_id, callee_name=compact_callee, line=line))
             self._walk(fn_node, source, rel_path, is_test_file, scope_names, current_owner_id, result)
         else:
             result.calls.append(
