@@ -23,3 +23,5 @@ jobs:
           pip install -e . pytest
       - name: Run tests
         run: PYTHONPATH=. pytest -v
+      - name: Check anchored docs
+        run: PYTHONPATH=. python -m agent_buddy.cli check-docs . --format github

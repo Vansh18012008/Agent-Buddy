@@ -1,0 +1,563 @@
+"""Code-anchored documentation and agent-memory staleness linter (`CLAUDE.md`, `AGENTS.md`)."""
+
+from __future__ import annotations
+
+import fnmatch
+import json
+import re
+import subprocess
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Any
+
+from agent_buddy.config import load_config
+from agent_buddy.indexer import DEFAULT_EXCLUDE_DIRS, CodeIndexer
+from agent_buddy.models import sha256_bytes
+from agent_buddy.store import GraphStore
+
+_ANCHOR_RE = re.compile(r"<!--\s*agent-buddy:\s*(.+?)\s*-->")
+_BACKTICK_RE = re.compile(r"`([A-Za-z0-9_./:-]+)`")
+
+
+@dataclass(frozen=True)
+class DocAnchor:
+    doc_path: str
+    line: int
+    anchor_key: str
+    target_id: str
+
+
+@dataclass(frozen=True)
+class DocFinding:
+    doc_path: str
+    line: int
+    anchor_key: str
+    target_id: str
+    status: str  # fresh | stale | check | deleted_target | unresolved_anchor | unlocked
+    message: str
+    moved_to: str | None = None
+    changed_callees: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class DocCheckReport:
+    repo_root: str
+    lock_file: str
+    base_ref: str | None
+    docs_scanned: int
+    anchors_checked: int
+    counts: dict[str, int]
+    findings: list[DocFinding]
+    exit_code: int
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "repo_root": self.repo_root,
+            "lock_file": self.lock_file,
+            "base_ref": self.base_ref,
+            "docs_scanned": self.docs_scanned,
+            "anchors_checked": self.anchors_checked,
+            "counts": self.counts,
+            "findings": [asdict(f) for f in self.findings],
+            "exit_code": self.exit_code,
+        }
+
+
+def _iter_doc_files(repo_root: Path, patterns: tuple[str, ...], exclude_dirs: frozenset[str]) -> list[Path]:
+    found: set[Path] = set()
+    for pat in patterns:
+        for p in repo_root.glob(pat):
+            if not p.is_file():
+                continue
+            rel_parts = p.relative_to(repo_root).parts[:-1]
+            if any(part in exclude_dirs for part in rel_parts):
+                continue
+            found.add(p)
+    return sorted(found)
+
+
+def parse_doc_anchors(
+    repo_root: Path,
+    doc_files: tuple[str, ...] | None = None,
+    exclude_dirs: tuple[str, ...] = (),
+) -> tuple[list[Path], list[DocAnchor]]:
+    """Scan configured markdown files and extract `<!-- agent-buddy: ... -->` anchors."""
+    cfg = load_config(repo_root)
+    patterns = doc_files if doc_files is not None else cfg.doc_files
+    excl = DEFAULT_EXCLUDE_DIRS | frozenset(exclude_dirs or cfg.exclude_dirs)
+    paths = _iter_doc_files(repo_root, patterns, excl)
+    anchors: list[DocAnchor] = []
+    occ: dict[tuple[str, str], int] = {}
+
+    for dp in paths:
+        rel_doc = dp.relative_to(repo_root).as_posix()
+        lines = dp.read_text(encoding="utf-8", errors="replace").splitlines()
+        in_fence = False
+        for lineno, line in enumerate(lines, 1):
+            stripped = line.lstrip()
+            if stripped.startswith("```"):
+                in_fence = not in_fence
+                continue
+            if in_fence:
+                continue
+            # Strip inline code spans so literal examples like `<!-- agent-buddy: ... -->` are ignored
+            cleaned = re.sub(r"`[^`]*`", "", line)
+            for match in _ANCHOR_RE.finditer(cleaned):
+                raw_targets = [t.strip() for t in match.group(1).split(",") if t.strip()]
+                for tid in raw_targets:
+                    cnt = occ.get((rel_doc, tid), 0) + 1
+                    occ[(rel_doc, tid)] = cnt
+                    key = f"{rel_doc}::{tid}" if cnt == 1 else f"{rel_doc}::{tid}#{cnt}"
+                    anchors.append(DocAnchor(doc_path=rel_doc, line=lineno, anchor_key=key, target_id=tid))
+    return paths, anchors
+
+
+def _git_head_sha(repo_root: Path) -> str | None:
+    res = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+    )
+    if res.returncode == 0:
+        return res.stdout.strip()
+    return None
+
+
+def _resolve_target_hash(
+    target_id: str,
+    node_hashes: dict[str, str],
+    file_hashes: dict[str, str],
+) -> tuple[str | None, bool]:
+    """Return (ast_hash, exists) for a `sym:...`, `file:...`, or `file:glob` target."""
+    if target_id.startswith("file:") and any(ch in target_id for ch in "*?[]"):
+        pat = target_id[len("file:") :]
+        matched = sorted((fp, h) for fp, h in file_hashes.items() if fnmatch.fnmatch(fp, pat))
+        if not matched:
+            return None, False
+        combined = "\n".join(f"{fp}:{h}" for fp, h in matched).encode("utf-8")
+        return sha256_bytes(combined), True
+    if target_id in node_hashes:
+        return node_hashes[target_id], True
+    return None, False
+
+
+def _load_lockfile(lock_path: Path) -> dict[str, dict[str, Any]]:
+    if not lock_path.is_file():
+        return {}
+    try:
+        data = json.loads(lock_path.read_text(encoding="utf-8"))
+        anchors = data.get("anchors", {})
+        return anchors if isinstance(anchors, dict) else {}
+    except Exception:
+        return {}
+
+
+def doc_sync(
+    repo_root: Path,
+    db_path: Path | None = None,
+) -> dict[str, Any]:
+    """Index repository and write/update `.agent-buddy-lock.json` for all doc anchors."""
+    root = repo_root.resolve()
+    cfg = load_config(root)
+    resolved_db = cfg.resolve_db_path(root, db_path)
+    indexer = CodeIndexer(exclude_dirs=cfg.exclude_dirs)
+    indexer.index(root, resolved_db, full=not resolved_db.exists())
+
+    doc_paths, anchors = parse_doc_anchors(root, cfg.doc_files, cfg.exclude_dirs)
+    store = GraphStore(resolved_db, repo_id=root.name, read_only=True)
+    try:
+        node_hashes = {
+            r["id"]: r["content_hash"]
+            for r in store.conn.execute(
+                "SELECT id, content_hash FROM nodes WHERE kind IN ('File', 'Symbol')"
+            ).fetchall()
+        }
+        file_hashes = {
+            r["file_path"]: r["content_hash"]
+            for r in store.conn.execute("SELECT file_path, content_hash FROM files").fetchall()
+        }
+    finally:
+        store.close()
+
+    head_sha = _git_head_sha(root)
+    locked: dict[str, dict[str, Any]] = {}
+    unresolved: list[dict[str, Any]] = []
+    for a in anchors:
+        h, exists = _resolve_target_hash(a.target_id, node_hashes, file_hashes)
+        if not exists or h is None:
+            unresolved.append({"doc_path": a.doc_path, "line": a.line, "target_id": a.target_id})
+            continue
+        locked[a.anchor_key] = {
+            "doc_path": a.doc_path,
+            "target_id": a.target_id,
+            "ast_hash": h,
+            "locked_at_commit": head_sha,
+        }
+
+    lock_path = root / cfg.lock_file
+    payload = {"version": 1, "anchors": dict(sorted(locked.items()))}
+    lock_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    return {
+        "lock_file": str(lock_path),
+        "docs_scanned": len(doc_paths),
+        "anchors_locked": len(locked),
+        "unresolved": unresolved,
+    }
+
+
+def _base_changed_symbols(
+    repo_root: Path,
+    base_ref: str,
+    indexer: CodeIndexer,
+    current_node_hashes: dict[str, str],
+) -> set[str]:
+    """Compare `<base_ref>` versions of git-changed files in memory using Tree-sitter plugins."""
+    diff_res = subprocess.run(
+        ["git", "diff", "--name-only", base_ref],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+    )
+    if diff_res.returncode != 0:
+        raise RuntimeError(f"git diff against {base_ref!r} failed: {diff_res.stderr.strip()}")
+
+    changed_symbols: set[str] = set()
+    for rel_path in diff_res.stdout.splitlines():
+        rel_path = rel_path.strip()
+        if not rel_path:
+            continue
+        ext = Path(rel_path).suffix.lower()
+        plugin = indexer._ext_map.get(ext)
+        if plugin is None:
+            continue
+        show_res = subprocess.run(
+            ["git", "show", f"{base_ref}:{rel_path}"],
+            cwd=repo_root,
+            capture_output=True,
+        )
+        if show_res.returncode != 0:
+            # Newly added file in PR -> mark current symbols in this file as changed
+            for nid in current_node_hashes:
+                if nid.startswith(f"sym:{rel_path}:") or nid == f"file:{rel_path}":
+                    changed_symbols.add(nid)
+            continue
+        parsed_base = plugin.parse_file(rel_path, show_res.stdout)
+        base_f_id = f"file:{rel_path}"
+        if current_node_hashes.get(base_f_id) != parsed_base.content_hash:
+            changed_symbols.add(base_f_id)
+        for sym in parsed_base.symbols:
+            cur_h = current_node_hashes.get(sym.node_id)
+            if cur_h != sym.content_hash:
+                changed_symbols.add(sym.node_id)
+        # Also detect symbols added since base_ref
+        base_ids = {s.node_id for s in parsed_base.symbols}
+        for nid in current_node_hashes:
+            if nid.startswith(f"sym:{rel_path}:") and nid not in base_ids:
+                changed_symbols.add(nid)
+    return changed_symbols
+
+
+def check_docs(
+    repo_root: Path,
+    db_path: Path | None = None,
+    *,
+    base_ref: str | None = None,
+    strict: bool | None = None,
+) -> DocCheckReport:
+    """Verify all anchored docs against `.agent-buddy-lock.json`, live AST hashes, and call graph."""
+    root = repo_root.resolve()
+    cfg = load_config(root)
+    resolved_db = cfg.resolve_db_path(root, db_path)
+    indexer = CodeIndexer(exclude_dirs=cfg.exclude_dirs)
+    indexer.index(root, resolved_db, full=not resolved_db.exists())
+
+    doc_paths, anchors = parse_doc_anchors(root, cfg.doc_files, cfg.exclude_dirs)
+    lock_entries = _load_lockfile(root / cfg.lock_file)
+    eff_strict = cfg.fail_on_check if strict is None else strict
+
+    store = GraphStore(resolved_db, repo_id=root.name, read_only=True)
+    try:
+        node_hashes = {
+            r["id"]: r["content_hash"]
+            for r in store.conn.execute(
+                "SELECT id, content_hash FROM nodes WHERE kind IN ('File', 'Symbol')"
+            ).fetchall()
+        }
+        file_hashes = {
+            r["file_path"]: r["content_hash"]
+            for r in store.conn.execute("SELECT file_path, content_hash FROM files").fetchall()
+        }
+
+        by_hash: dict[str, list[str]] = {}
+        for nid, h in node_hashes.items():
+            if h and nid.startswith("sym:"):
+                by_hash.setdefault(h, []).append(nid)
+
+        changed_targets: set[str] = set()
+        if base_ref:
+            changed_targets.update(_base_changed_symbols(root, base_ref, indexer, node_hashes))
+
+        # Any locked anchor whose current hash differs or is missing also seeds caller checks
+        for a in anchors:
+            entry = lock_entries.get(a.anchor_key)
+            cur_h, exists = _resolve_target_hash(a.target_id, node_hashes, file_hashes)
+            if entry is not None:
+                if not exists or cur_h != entry.get("ast_hash"):
+                    changed_targets.add(a.target_id)
+
+        # Direct callers of changed targets -> candidate CHECK warnings
+        caller_to_changed_callees: dict[str, list[str]] = {}
+        if changed_targets:
+            clist = sorted(changed_targets)
+            for i in range(0, len(clist), 400):
+                chunk = clist[i : i + 400]
+                ph = ",".join("?" for _ in chunk)
+                for er in store.conn.execute(
+                    f"""
+                    SELECT DISTINCT source_id, target_id
+                    FROM edges
+                    WHERE kind = 'calls'
+                      AND confidence IN ('exact', 'heuristic')
+                      AND target_id IN ({ph})
+                    """,
+                    chunk,
+                ).fetchall():
+                    caller_to_changed_callees.setdefault(er["source_id"], []).append(er["target_id"])
+    finally:
+        store.close()
+
+    findings: list[DocFinding] = []
+    counts = {
+        "fresh": 0,
+        "stale": 0,
+        "check": 0,
+        "deleted_target": 0,
+        "unresolved_anchor": 0,
+        "unlocked": 0,
+    }
+
+    for a in anchors:
+        cur_h, exists = _resolve_target_hash(a.target_id, node_hashes, file_hashes)
+        entry = lock_entries.get(a.anchor_key)
+
+        if not exists:
+            if entry is not None:
+                cands = by_hash.get(entry.get("ast_hash", ""), [])
+                moved_to = cands[0] if len(cands) == 1 else None
+                if moved_to is None and a.target_id.startswith("sym:"):
+                    old_q = a.target_id.rsplit(":", 1)[-1].split("#", 1)[0]
+                    q_cands = [
+                        nid
+                        for nid in node_hashes
+                        if nid.startswith("sym:") and nid.rsplit(":", 1)[-1].split("#", 1)[0] == old_q
+                    ]
+                    if len(q_cands) == 1:
+                        moved_to = q_cands[0]
+                msg = (
+                    f"Target '{a.target_id}' was deleted/moved (suggested move target: '{moved_to}')"
+                    if moved_to
+                    else f"Target '{a.target_id}' no longer exists in codebase"
+                )
+                status = "deleted_target"
+                findings.append(DocFinding(a.doc_path, a.line, a.anchor_key, a.target_id, status, msg, moved_to=moved_to))
+            else:
+                status = "unresolved_anchor"
+                findings.append(
+                    DocFinding(
+                        a.doc_path,
+                        a.line,
+                        a.anchor_key,
+                        a.target_id,
+                        status,
+                        f"Anchor target '{a.target_id}' not found in codebase",
+                    )
+                )
+            counts[status] += 1
+            continue
+
+        if entry is not None and cur_h != entry.get("ast_hash"):
+            status = "stale"
+            findings.append(
+                DocFinding(
+                    a.doc_path,
+                    a.line,
+                    a.anchor_key,
+                    a.target_id,
+                    status,
+                    f"Target '{a.target_id}' AST hash changed since lock; doc may be stale",
+                )
+            )
+            counts[status] += 1
+            continue
+
+        if base_ref and a.target_id in changed_targets:
+            status = "stale"
+            findings.append(
+                DocFinding(
+                    a.doc_path,
+                    a.line,
+                    a.anchor_key,
+                    a.target_id,
+                    status,
+                    f"Target '{a.target_id}' changed vs {base_ref}; doc may be stale",
+                )
+            )
+            counts[status] += 1
+            continue
+
+        callees = tuple(sorted(set(caller_to_changed_callees.get(a.target_id, ()))))
+        if callees:
+            status = "check"
+            findings.append(
+                DocFinding(
+                    a.doc_path,
+                    a.line,
+                    a.anchor_key,
+                    a.target_id,
+                    status,
+                    f"Direct callee(s) changed: {', '.join(callees)}",
+                    changed_callees=callees,
+                )
+            )
+            counts[status] += 1
+            continue
+
+        if entry is None and not base_ref:
+            status = "unlocked"
+            findings.append(
+                DocFinding(
+                    a.doc_path,
+                    a.line,
+                    a.anchor_key,
+                    a.target_id,
+                    status,
+                    f"Anchor '{a.target_id}' is valid but missing from {cfg.lock_file}; run `agent-buddy doc-sync`",
+                )
+            )
+            counts[status] += 1
+            continue
+
+        status = "fresh"
+        findings.append(
+            DocFinding(
+                a.doc_path,
+                a.line,
+                a.anchor_key,
+                a.target_id,
+                status,
+                f"Target '{a.target_id}' is fresh",
+            )
+        )
+        counts[status] += 1
+
+    fail_statuses = {"stale", "deleted_target", "unresolved_anchor"}
+    if eff_strict:
+        fail_statuses.add("check")
+    exit_code = 1 if any(f.status in fail_statuses for f in findings) else 0
+
+    return DocCheckReport(
+        repo_root=str(root),
+        lock_file=cfg.lock_file,
+        base_ref=base_ref,
+        docs_scanned=len(doc_paths),
+        anchors_checked=len(anchors),
+        counts=counts,
+        findings=findings,
+        exit_code=exit_code,
+    )
+
+
+def doc_suggest(repo_root: Path, db_path: Path | None = None) -> list[dict[str, Any]]:
+    """Suggest `<!-- agent-buddy: ... -->` anchors for backticked identifiers in markdown docs."""
+    root = repo_root.resolve()
+    cfg = load_config(root)
+    resolved_db = cfg.resolve_db_path(root, db_path)
+    indexer = CodeIndexer(exclude_dirs=cfg.exclude_dirs)
+    indexer.index(root, resolved_db, full=not resolved_db.exists())
+
+    doc_paths, existing_anchors = parse_doc_anchors(root, cfg.doc_files, cfg.exclude_dirs)
+    anchored_by_doc: dict[str, set[str]] = {}
+    for a in existing_anchors:
+        anchored_by_doc.setdefault(a.doc_path, set()).add(a.target_id)
+
+    store = GraphStore(resolved_db, repo_id=root.name, read_only=True)
+    try:
+        by_qname: dict[str, str] = {}
+        by_name: dict[str, list[str]] = {}
+        by_file: dict[str, str] = {}
+        for r in store.conn.execute(
+            "SELECT id, kind, name, qualified_name, file_path FROM nodes WHERE kind IN ('File', 'Symbol')"
+        ).fetchall():
+            if r["kind"] == "File":
+                by_file[r["file_path"]] = r["id"]
+                by_file[Path(r["file_path"]).name] = r["id"]
+            else:
+                by_qname[r["qualified_name"]] = r["id"]
+                by_name.setdefault(r["name"], []).append(r["id"])
+    finally:
+        store.close()
+
+    suggestions: list[dict[str, Any]] = []
+    seen_sugg: set[tuple[str, str]] = set()
+    for dp in doc_paths:
+        rel_doc = dp.relative_to(root).as_posix()
+        already = anchored_by_doc.get(rel_doc, set())
+        lines = dp.read_text(encoding="utf-8", errors="replace").splitlines()
+        for lineno, line in enumerate(lines, 1):
+            if _ANCHOR_RE.search(line):
+                continue
+            for m in _BACKTICK_RE.finditer(line):
+                tok = m.group(1)
+                if len(tok) < 3:
+                    continue
+                target_id: str | None = None
+                if tok in by_qname:
+                    target_id = by_qname[tok]
+                elif len(by_name.get(tok, [])) == 1:
+                    target_id = by_name[tok][0]
+                elif tok in by_file:
+                    target_id = by_file[tok]
+                if target_id and target_id not in already and (rel_doc, target_id) not in seen_sugg:
+                    seen_sugg.add((rel_doc, target_id))
+                    suggestions.append(
+                        {
+                            "doc_path": rel_doc,
+                            "line": lineno,
+                            "identifier": tok,
+                            "target_id": target_id,
+                            "comment": f"<!-- agent-buddy: {target_id} -->",
+                        }
+                    )
+    return suggestions
+
+
+def format_report(report: DocCheckReport, fmt: str = "text", *, strict: bool = False) -> str:
+    """Format DocCheckReport as human text, JSON, or GitHub Actions annotations."""
+    if fmt == "json":
+        return json.dumps(report.to_dict(), indent=2)
+    if fmt == "github":
+        lines: list[str] = []
+        for f in report.findings:
+            if f.status in {"stale", "deleted_target", "unresolved_anchor"} or (strict and f.status == "check"):
+                lines.append(f"::error file={f.doc_path},line={f.line}::[agent-buddy] {f.status}: {f.message}")
+            elif f.status in {"check", "unlocked"}:
+                lines.append(f"::warning file={f.doc_path},line={f.line}::[agent-buddy] {f.status}: {f.message}")
+        lines.append(
+            f"Checked {report.anchors_checked} anchor(s) across {report.docs_scanned} doc(s): "
+            f"fresh={report.counts['fresh']} stale={report.counts['stale']} "
+            f"check={report.counts['check']} deleted={report.counts['deleted_target']} "
+            f"unresolved={report.counts['unresolved_anchor']} unlocked={report.counts['unlocked']}"
+        )
+        return "\n".join(lines)
+
+    out = [
+        f"Checked {report.anchors_checked} anchor(s) across {report.docs_scanned} doc(s) "
+        f"(fresh={report.counts['fresh']}, stale={report.counts['stale']}, "
+        f"check={report.counts['check']}, deleted={report.counts['deleted_target']}, "
+        f"unresolved={report.counts['unresolved_anchor']}, unlocked={report.counts['unlocked']})"
+    ]
+    for f in report.findings:
+        if f.status != "fresh":
+            out.append(f"  [{f.status.upper()}] {f.doc_path}:{f.line} ({f.target_id}) - {f.message}")
+    return "\n".join(out)

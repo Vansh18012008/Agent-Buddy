@@ -1,0 +1,162 @@
+"""Tests for code-anchored documentation staleness linter (`docs_guard.py`)."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+from pathlib import Path
+
+from agent_buddy.docs_guard import check_docs, doc_suggest, doc_sync, format_report
+
+
+def _init_git_repo(repo: Path) -> None:
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    subprocess.run(["git", "config", "user.email", "t@example.com"], cwd=repo, check=True)
+    subprocess.run(["git", "config", "user.name", "Test"], cwd=repo, check=True)
+
+
+def test_docs_guard_semantic_vs_cosmetic_caller_check_and_move_suggestion(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    (repo / "src").mkdir(parents=True)
+    auth = repo / "src" / "auth.py"
+    api = repo / "src" / "api.py"
+    auth.write_text(
+        "def verify_token(tok: str) -> bool:\n"
+        '    """Verify token."""\n'
+        "    return bool(tok)\n",
+        encoding="utf-8",
+    )
+    api.write_text(
+        "from src.auth import verify_token\n\n"
+        "def handle_request(tok: str) -> bool:\n"
+        "    return verify_token(tok)\n",
+        encoding="utf-8",
+    )
+    (repo / "CLAUDE.md").write_text(
+        "# Auth Rules\n"
+        "<!-- agent-buddy: sym:src/auth.py:verify_token, sym:src/api.py:handle_request -->\n"
+        "`verify_token` checks token presence.\n",
+        encoding="utf-8",
+    )
+    _init_git_repo(repo)
+    subprocess.run(["git", "add", "."], cwd=repo, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=repo, check=True)
+
+    sync_res = doc_sync(repo)
+    assert sync_res["anchors_locked"] == 2 and not sync_res["unresolved"]
+    assert (repo / ".agent-buddy-lock.json").is_file()
+
+    # Fresh check
+    rep0 = check_docs(repo)
+    assert rep0.exit_code == 0 and rep0.counts["fresh"] == 2
+
+    # Cosmetic edit (docstring + comment + whitespace) must remain fresh
+    auth.write_text(
+        "def verify_token(tok: str) -> bool:\n"
+        '    """Updated docstring."""\n'
+        "    # harmless comment\n"
+        "    return   bool(tok)\n",
+        encoding="utf-8",
+    )
+    rep_cos = check_docs(repo)
+    assert rep_cos.exit_code == 0 and rep_cos.counts["fresh"] == 2
+
+    # Semantic edit to verify_token -> verify_token is STALE, direct caller handle_request is CHECK
+    auth.write_text(
+        "def verify_token(tok: str) -> bool:\n"
+        "    return len(tok) > 5\n",
+        encoding="utf-8",
+    )
+    rep_sem = check_docs(repo)
+    assert rep_sem.exit_code == 1
+    by_tid = {f.target_id: f for f in rep_sem.findings}
+    assert by_tid["sym:src/auth.py:verify_token"].status == "stale"
+    assert by_tid["sym:src/api.py:handle_request"].status == "check"
+    assert "sym:src/auth.py:verify_token" in by_tid["sym:src/api.py:handle_request"].changed_callees
+
+    # Strict mode promotes check to ::error in GitHub format
+    gh_out = format_report(rep_sem, fmt="github", strict=True)
+    assert "::error file=CLAUDE.md,line=2::" in gh_out
+    assert check_docs(repo, strict=True).exit_code == 1
+
+    # Move verify_token to src/tokens.py -> deleted_target with moved_to suggestion
+    (repo / "src" / "tokens.py").write_text(auth.read_text(encoding="utf-8"), encoding="utf-8")
+    auth.unlink()
+    rep_mv = check_docs(repo)
+    by_tid_mv = {f.target_id: f for f in rep_mv.findings}
+    assert by_tid_mv["sym:src/auth.py:verify_token"].status == "deleted_target"
+    assert by_tid_mv["sym:src/auth.py:verify_token"].moved_to == "sym:src/tokens.py:verify_token"
+
+
+def test_docs_guard_base_ref_mode_and_doc_suggest_and_glob(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    (repo / "docs").mkdir(parents=True)
+    (repo / "lib.py").write_text("def compute(x: int) -> int:\n    return x + 1\n", encoding="utf-8")
+    (repo / "app.py").write_text("from lib import compute\n\ndef main() -> int:\n    return compute(2)\n", encoding="utf-8")
+    (repo / "AGENTS.md").write_text(
+        "<!-- agent-buddy: sym:app.py:main -->\n"
+        "`main` delegates to `compute`.\n",
+        encoding="utf-8",
+    )
+    (repo / "docs" / "overview.md").write_text(
+        "<!-- agent-buddy: file:*.py -->\nAll Python files.\n",
+        encoding="utf-8",
+    )
+    _init_git_repo(repo)
+    subprocess.run(["git", "add", "."], cwd=repo, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "base"], cwd=repo, check=True)
+    subprocess.run(["git", "branch", "-M", "main"], cwd=repo, check=True)
+
+    # doc_suggest finds unanchored `compute` in AGENTS.md
+    suggs = doc_suggest(repo)
+    assert any(s["identifier"] == "compute" and s["target_id"] == "sym:lib.py:compute" for s in suggs)
+
+    # Modify lib.py without lockfile, check against --base main -> app.py:main gets CHECK
+    (repo / "lib.py").write_text("def compute(x: int) -> int:\n    return x * 10\n", encoding="utf-8")
+    rep = check_docs(repo, base_ref="main")
+    by_tid = {f.target_id: f for f in rep.findings}
+    assert by_tid["sym:app.py:main"].status == "check"
+    assert by_tid["file:*.py"].status == "fresh"
+
+    # Strict fails on CHECK, JSON serializes cleanly
+    rep_strict = check_docs(repo, base_ref="main", strict=True)
+    assert rep_strict.exit_code == 1
+    parsed = json.loads(format_report(rep_strict, fmt="json"))
+    assert parsed["counts"]["check"] == 1
+
+
+def test_cli_doc_commands_and_mcp_check_docs_integration(tmp_path: Path) -> None:
+    import asyncio
+    from agent_buddy.cli import main as cli_main
+    from agent_buddy.mcp_server import create_mcp_server
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    mod = repo / "calc.py"
+    mod.write_text("def add(a: int, b: int) -> int:\n    return a + b\n", encoding="utf-8")
+    (repo / "CLAUDE.md").write_text(
+        "<!-- agent-buddy: sym:calc.py:add -->\n"
+        "`add` returns the sum of two ints.\n",
+        encoding="utf-8",
+    )
+    _init_git_repo(repo)
+    subprocess.run(["git", "add", "."], cwd=repo, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=repo, check=True)
+
+    assert cli_main(["doc-sync", str(repo)]) == 0
+    assert cli_main(["check-docs", str(repo), "--format", "github"]) == 0
+    assert cli_main(["doc-suggest", str(repo)]) == 0
+    assert cli_main(["install-hook", str(repo)]) == 0
+    assert (repo / ".git" / "hooks" / "pre-push").is_file()
+
+    # Edit calc.py -> check-docs exits 1, MCP check_docs & context() surface warning
+    mod.write_text("def add(a: int, b: int) -> int:\n    return a + b + 1\n", encoding="utf-8")
+    assert cli_main(["check-docs", str(repo)]) == 1
+
+    mcp = create_mcp_server(repo)
+    tool_names = {t.name for t in asyncio.run(mcp.list_tools())}
+    assert "check_docs" in tool_names
+    res_check = asyncio.run(mcp.call_tool("check_docs", {}))
+    assert "stale" in str(res_check)
+    res_ctx = asyncio.run(mcp.call_tool("context", {"task": "add"}))
+    assert "doc_warnings" in str(res_ctx)

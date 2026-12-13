@@ -10,6 +10,7 @@ from typing import Any, Literal
 from mcp.server.fastmcp import FastMCP
 
 from agent_buddy.config import load_config
+from agent_buddy.docs_guard import check_docs as run_check_docs
 from agent_buddy.indexer import CodeIndexer
 from agent_buddy.models import NoteStatus
 from agent_buddy.notes import NoteManager
@@ -48,10 +49,23 @@ def create_mcp_server(repo_root: Path, db_path: Path | None = None) -> FastMCP:
         auto_reindex: bool = True,
         force: bool = False,
     ) -> dict[str, Any]:
-        """Return budget-limited task context (or bypass guidance on small cold-start repos)."""
+        """Return budget-limited task context and stale/check doc anchor warnings."""
         with store_lock:
+            doc_rep = run_check_docs(root, db_path=resolved_db)
+            doc_warnings = [
+                {
+                    "doc_path": f.doc_path,
+                    "line": f.line,
+                    "target_id": f.target_id,
+                    "status": f.status,
+                    "message": f.message,
+                    "moved_to": f.moved_to,
+                }
+                for f in doc_rep.findings
+                if f.status not in {"fresh", "unlocked"}
+            ]
             retriever = ContextRetriever(shared_store, root)
-            if not force:
+            if not force and not doc_warnings:
                 bypass, reason = retriever.should_bypass(cfg.min_files_for_graph)
                 if bypass:
                     return {
@@ -59,11 +73,24 @@ def create_mcp_server(repo_root: Path, db_path: Path | None = None) -> FastMCP:
                         "bypassed": True,
                         "reason": reason,
                         "fallback_guidance": reason,
+                        "doc_warnings": doc_warnings,
                     }
             if auto_reindex:
                 indexer.index(root, resolved_db, full=False)
             eff_budget = budget if budget is not None else cfg.context_budget
-            return retriever.get_context(task=task, budget=eff_budget)
+            payload = retriever.get_context(task=task, budget=eff_budget)
+            if doc_warnings:
+                payload["doc_warnings"] = doc_warnings
+            return payload
+
+    @mcp.tool()
+    def check_docs(
+        base_ref: str | None = None,
+        strict: bool = False,
+    ) -> dict[str, Any]:
+        """Verify anchored docs (CLAUDE.md, AGENTS.md) against lockfile and call graph."""
+        with store_lock:
+            return run_check_docs(root, db_path=resolved_db, base_ref=base_ref, strict=strict).to_dict()
 
     @mcp.tool()
     def save_note(

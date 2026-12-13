@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 from agent_buddy.config import load_config
+from agent_buddy.docs_guard import check_docs, doc_suggest, doc_sync, format_report
 from agent_buddy.indexer import CodeIndexer
 from agent_buddy.mcp_server import serve_stdio
 from agent_buddy.models import NoteStatus
@@ -94,6 +95,25 @@ def main(argv: list[str] | None = None) -> int:
     p_view.add_argument("--host", default="127.0.0.1", help="Bind host")
     p_view.add_argument("--port", type=int, default=8765, help="Bind port")
 
+    p_dsync = sub.add_parser("doc-sync", help="Index repo and write/update .agent-buddy-lock.json.")
+    p_dsync.add_argument("repo", type=Path, help="Repository root path")
+    p_dsync.add_argument("--db", type=Path, default=None, help="SQLite DB path")
+
+    p_cdocs = sub.add_parser("check-docs", help="Check anchored docs (CLAUDE.md, AGENTS.md) for staleness.")
+    p_cdocs.add_argument("repo", type=Path, help="Repository root path")
+    p_cdocs.add_argument("--db", type=Path, default=None, help="SQLite DB path")
+    p_cdocs.add_argument("--base", dest="base_ref", default=None, help="Git base ref for PR diff checks (e.g., origin/main)")
+    p_cdocs.add_argument("--format", dest="fmt", choices=["text", "json", "github"], default="text", help="Output format")
+    p_cdocs.add_argument("--strict", action="store_true", help="Exit 1 on caller check warnings too")
+
+    p_dsugg = sub.add_parser("doc-suggest", help="Suggest <!-- agent-buddy: ... --> anchors for markdown docs.")
+    p_dsugg.add_argument("repo", type=Path, help="Repository root path")
+    p_dsugg.add_argument("--db", type=Path, default=None, help="SQLite DB path")
+
+    p_hook = sub.add_parser("install-hook", help="Install a .git/hooks/pre-push hook running check-docs.")
+    p_hook.add_argument("repo", type=Path, help="Repository root path")
+    p_hook.add_argument("--strict", action="store_true", help="Pass --strict to check-docs in the hook")
+
     args = parser.parse_args(argv)
 
     if args.command == "index":
@@ -104,6 +124,44 @@ def main(argv: list[str] | None = None) -> int:
         indexer = CodeIndexer(exclude_dirs=excludes)
         report = indexer.index(repo_root=repo_root, db_path=db_path, full=args.full)
         print(json.dumps(report.__dict__, indent=2))
+        return 0
+
+    if args.command == "doc-sync":
+        res = doc_sync(repo_root=args.repo, db_path=args.db)
+        print(json.dumps(res, indent=2))
+        return 0
+
+    if args.command == "check-docs":
+        rep = check_docs(
+            repo_root=args.repo,
+            db_path=args.db,
+            base_ref=args.base_ref,
+            strict=True if args.strict else None,
+        )
+        print(format_report(rep, fmt=args.fmt, strict=bool(args.strict)))
+        return rep.exit_code
+
+    if args.command == "doc-suggest":
+        suggs = doc_suggest(repo_root=args.repo, db_path=args.db)
+        print(json.dumps(suggs, indent=2))
+        return 0
+
+    if args.command == "install-hook":
+        repo_root = args.repo.resolve()
+        hooks_dir = repo_root / ".git" / "hooks"
+        if not hooks_dir.is_dir():
+            print(f"Not a git repository (missing {hooks_dir})", file=sys.stderr)
+            return 2
+        hook_path = hooks_dir / "pre-push"
+        strict_flag = " --strict" if args.strict else ""
+        hook_path.write_text(
+            "#!/usr/bin/env bash\n"
+            "set -euo pipefail\n"
+            f'"{sys.executable}" -m agent_buddy.cli check-docs "{repo_root}"{strict_flag}\n',
+            encoding="utf-8",
+        )
+        hook_path.chmod(0o755)
+        print(f"Installed pre-push hook at {hook_path}")
         return 0
 
     if args.command == "stats":

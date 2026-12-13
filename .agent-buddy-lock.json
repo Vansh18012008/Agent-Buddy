@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "anchors": {
+    "AGENTS.md::sym:agent_buddy/docs_guard.py:check_docs": {
+      "doc_path": "AGENTS.md",
+      "target_id": "sym:agent_buddy/docs_guard.py:check_docs",
+      "ast_hash": "86d993b2235f6720fe331e5474c84ea89b1dae796f07d80a0ad69a83f6369992",
+      "locked_at_commit": "61ddb8e75814990dee77e375900875948fd2806d"
+    },
+    "AGENTS.md::sym:agent_buddy/indexer.py:CodeIndexer": {
+      "doc_path": "AGENTS.md",
+      "target_id": "sym:agent_buddy/indexer.py:CodeIndexer",
+      "ast_hash": "ef29476db530ccdbb223951b93474adb1fc9e301d62a815fccd0953522e9afc0",
+      "locked_at_commit": "61ddb8e75814990dee77e375900875948fd2806d"
+    },
+    "AGENTS.md::sym:agent_buddy/notes.py:NoteManager": {
+      "doc_path": "AGENTS.md",
+      "target_id": "sym:agent_buddy/notes.py:NoteManager",
+      "ast_hash": "212be965c2f7bb8252fc7a1a5cefb0110a892383954fb0e3fa063ca014d6bb88",
+      "locked_at_commit": "61ddb8e75814990dee77e375900875948fd2806d"
+    },
+    "AGENTS.md::sym:agent_buddy/retrieval.py:ContextRetriever": {
+      "doc_path": "AGENTS.md",
+      "target_id": "sym:agent_buddy/retrieval.py:ContextRetriever",
+      "ast_hash": "79607b8377476a13bc9efa53769d8f73d8b6c8943ffd55cefa41c3125985d835",
+      "locked_at_commit": "61ddb8e75814990dee77e375900875948fd2806d"
+    },
+    "AGENTS.md::sym:agent_buddy/store.py:GraphStore": {
+      "doc_path": "AGENTS.md",
+      "target_id": "sym:agent_buddy/store.py:GraphStore",
+      "ast_hash": "dfab102f48de7ef6e1a6d517c17ad1c36e6f24586c399c9112be26c88f96cb5d",
+      "locked_at_commit": "61ddb8e75814990dee77e375900875948fd2806d"
+    }
+  }
+}
