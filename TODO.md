@@ -131,11 +131,11 @@ These are planning estimates, not commitments; revisit them after the baseline a
 
 ### Phase 4: Evaluate Memory Against Baselines
 
-- [ ] Run the same 10 tasks with plain exploration, an existing graph tool, and our graph-plus-memory system on the selected Python and TypeScript projects.
-- [ ] Keep agent, model, task, project commit, and tool settings comparable within each measured comparison.
-- [ ] Record total tokens, tokens before first edit, elapsed time, task success/quality, tests passed, and failures or misleading notes.
-- [ ] Repeat runs where variability is material; report sample size and missing token measurements.
-- [ ] Decide whether the result supports the hypothesis, for which task types and languages, and whether graph overhead makes smaller repositories uneconomical.
+- [x] Run the same 10 tasks with plain exploration, an existing graph tool, and our graph-plus-memory system on the selected Python and TypeScript projects. (30 total runs across `plain`, `cgraphy`, and `agent_buddy`; see [PHASE_FOUR.md](PHASE_FOUR.md).)
+- [x] Keep agent, model, task, project commit, and tool settings comparable within each measured comparison.
+- [x] Record total tokens, tokens before first edit, elapsed time, task success/quality, tests passed, and failures or misleading notes. (Saved in `benchmarks/phase4/raw/` and [PHASE_FOUR.md](PHASE_FOUR.md); `T4 agent_buddy` hit 600s timeout after passing its focused test.)
+- [x] Repeat runs where variability is material; report sample size and missing token measurements. (Reported `n=1` per task-condition, `5` per language, and missing `TTFE`/`TBFE` in Phase 0 `F1`/`F2`/`T4`.)
+- [x] Decide whether the result supports the hypothesis, for which task types and languages, and whether graph overhead makes smaller repositories uneconomical. (Cold-start runs do not support a token win over `plain`, and small repos like Flask incur net overhead; documented in [PHASE_FOUR.md](PHASE_FOUR.md).)
 
 **Exit check:** results include both efficiency and quality; do not claim a token win if success materially degrades.
 
