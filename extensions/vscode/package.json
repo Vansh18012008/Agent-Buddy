@@ -1,0 +1,56 @@
+{
+  "name": "agent-buddy-doc-guard",
+  "displayName": "Agent Buddy Doc Guard",
+  "description": "Highlight stale CLAUDE.md / AGENTS.md code anchors and caller warnings in VS Code and Cursor.",
+  "version": "0.1.0",
+  "publisher": "agent-buddy",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Linters",
+    "Other"
+  ],
+  "activationEvents": [
+    "onLanguage:markdown",
+    "workspaceContains:.agent-buddy-lock.json"
+  ],
+  "main": "./src/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "agentBuddy.checkDocs",
+        "title": "Agent Buddy: Check Anchored Docs"
+      },
+      {
+        "command": "agentBuddy.docSync",
+        "title": "Agent Buddy: Sync Doc Lockfile (doc-sync)"
+      },
+      {
+        "command": "agentBuddy.docFix",
+        "title": "Agent Buddy: Fix Moved Doc Anchors (doc-fix)"
+      }
+    ],
+    "configuration": {
+      "title": "Agent Buddy",
+      "properties": {
+        "agentBuddy.pythonPath": {
+          "type": "string",
+          "default": "python3",
+          "description": "Python interpreter with agent-buddy installed"
+        },
+        "agentBuddy.strict": {
+          "type": "boolean",
+          "default": false,
+          "description": "Treat caller check warnings as errors"
+        },
+        "agentBuddy.implicit": {
+          "type": "boolean",
+          "default": false,
+          "description": "Check unambiguous backticked identifiers without HTML comments"
+        }
+      }
+    }
+  }
+}

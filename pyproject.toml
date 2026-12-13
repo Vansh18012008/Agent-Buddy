@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "agent-buddy"
 version = "0.1.0"
-description = "Content-hash-verified persistent symbol memory and caller staleness propagation for coding agents"
+description = "AST-hash-verified doc and symbol staleness linter with call-graph propagation"
 readme = "README.md"
 license = "MIT"
 authors = [{ name = "Vansh Raj Singh Chauhan" }]
@@ -16,6 +16,10 @@ dependencies = [
   "tree-sitter-javascript>=0.23",
   "tree-sitter-typescript>=0.23",
   "tree-sitter-go>=0.23",
+  "tree-sitter-rust>=0.23",
+  "tree-sitter-java>=0.23",
+  "tree-sitter-c>=0.23",
+  "tree-sitter-cpp>=0.23",
   "mcp>=1.2,<2.0",
 ]
 

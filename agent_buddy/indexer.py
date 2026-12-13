@@ -18,9 +18,12 @@ from agent_buddy.models import (
 )
 from agent_buddy.notes import NoteManager
 from agent_buddy.plugins.base import LanguagePlugin
+from agent_buddy.plugins.cpp_plugin import CppPlugin
 from agent_buddy.plugins.go_plugin import GoPlugin
+from agent_buddy.plugins.java_plugin import JavaPlugin
 from agent_buddy.plugins.jsts_plugin import JavaScriptTypeScriptPlugin
 from agent_buddy.plugins.python_plugin import PythonPlugin
+from agent_buddy.plugins.rust_plugin import RustPlugin
 from agent_buddy.store import GraphStore
 
 DEFAULT_EXCLUDE_DIRS: frozenset[str] = frozenset(
@@ -137,7 +140,15 @@ class CodeIndexer:
         exclude_dirs: Iterable[str] | None = None,
     ) -> None:
         self.plugins: list[LanguagePlugin] = list(
-            plugins or [PythonPlugin(), JavaScriptTypeScriptPlugin(), GoPlugin()]
+            plugins
+            or [
+                PythonPlugin(),
+                JavaScriptTypeScriptPlugin(),
+                GoPlugin(),
+                RustPlugin(),
+                JavaPlugin(),
+                CppPlugin(),
+            ]
         )
         self._ext_map: dict[str, LanguagePlugin] = {}
         for plugin in self.plugins:
@@ -720,6 +731,37 @@ class CodeIndexer:
                 ]
                 if matched:
                     return matched
+            return []
+
+        if language == "rust":
+            mod_path = spec.replace("crate::", "").replace("::", "/").strip("/")
+            if mod_path:
+                for prefix in ("", "src/"):
+                    for cand in (f"{prefix}{mod_path}.rs", f"{prefix}{mod_path}/mod.rs"):
+                        if cand in all_files:
+                            return [cand]
+                    parent_mod = mod_path.rsplit("/", 1)[0] if "/" in mod_path else ""
+                    if parent_mod:
+                        for cand in (f"{prefix}{parent_mod}.rs", f"{prefix}{parent_mod}/mod.rs"):
+                            if cand in all_files:
+                                return [cand]
+            return []
+
+        if language == "java":
+            mod_path = spec.replace(".", "/").strip("/")
+            if mod_path:
+                for prefix in ("", "src/", "src/main/java/"):
+                    cand = f"{prefix}{mod_path}.java"
+                    if cand in all_files:
+                        return [cand]
+            return []
+
+        if language in {"c", "cpp"}:
+            norm = os.path.normpath((src_dir / spec).as_posix()).replace("\\", "/")
+            if norm in all_files:
+                return [norm]
+            if spec in all_files:
+                return [spec]
             return []
 
         # JS / TS relative imports

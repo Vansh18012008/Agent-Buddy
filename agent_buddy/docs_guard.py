@@ -864,3 +864,87 @@ def format_report(report: DocCheckReport, fmt: str = "text", *, strict: bool | N
         if f.status != "fresh":
             out.append(f"  [{f.status.upper()}] {f.doc_path}:{f.line} ({f.target_id}) - {f.message}")
     return "\n".join(out)
+
+
+def doc_coverage(
+    repo_root: Path,
+    db_path: Path | None = None,
+    *,
+    top: int = 10,
+    implicit: bool = False,
+) -> dict[str, Any]:
+    """Rank top most-called symbols that have no documentation anchor in CLAUDE.md/AGENTS.md."""
+    root = repo_root.resolve()
+    cfg = load_config(root)
+    resolved_db = cfg.resolve_db_path(root, db_path)
+    indexer = CodeIndexer(exclude_dirs=cfg.exclude_dirs)
+    indexer.index(root, resolved_db, full=not resolved_db.exists())
+
+    doc_paths, anchors = parse_doc_anchors(root, cfg.doc_files, cfg.exclude_dirs)
+    store = GraphStore(resolved_db, repo_id=root.name, read_only=True)
+    try:
+        if implicit:
+            anchors = [*anchors, *_collect_implicit_anchors(root, doc_paths, store, anchors)]
+        anchor_bases = {_split_target_mode(a.target_id)[0] for a in anchors}
+        owned_by_target = _owned_descendants(store, anchor_bases)
+        covered_ids: set[str] = set()
+        for owned in owned_by_target.values():
+            covered_ids.update(owned)
+
+        fan_in: dict[str, int] = {}
+        for r in store.conn.execute(
+            """
+            SELECT target_id, COUNT(DISTINCT source_id) AS cnt
+            FROM edges
+            WHERE kind = 'calls' AND confidence IN ('exact', 'heuristic') AND target_id IS NOT NULL
+            GROUP BY target_id
+            """
+        ).fetchall():
+            fan_in[r["target_id"]] = int(r["cnt"])
+
+        symbols = store.conn.execute(
+            "SELECT id, qualified_name, symbol_kind, file_path, start_line FROM nodes WHERE kind = 'Symbol'"
+        ).fetchall()
+    finally:
+        store.close()
+
+    total_symbols = len(symbols)
+    covered_symbols = sum(1 for s in symbols if s["id"] in covered_ids)
+    undocumented = []
+    for s in symbols:
+        if s["id"] in covered_ids:
+            continue
+        undocumented.append(
+            {
+                "id": s["id"],
+                "qualified_name": s["qualified_name"],
+                "symbol_kind": s["symbol_kind"],
+                "file_path": s["file_path"],
+                "start_line": s["start_line"],
+                "caller_count": fan_in.get(s["id"], 0),
+                "suggested_anchor": f"<!-- agent-buddy: {s['id']} -->",
+            }
+        )
+    undocumented.sort(key=lambda x: (-x["caller_count"], x["file_path"], x["start_line"] or 0))
+    return {
+        "repo_root": str(root),
+        "docs_scanned": len(doc_paths),
+        "total_symbols": total_symbols,
+        "covered_symbols": covered_symbols,
+        "coverage_pct": round((covered_symbols / total_symbols) * 100, 1) if total_symbols else 0.0,
+        "blind_spots": undocumented[: max(1, top)],
+    }
+
+
+def format_coverage(cov: dict[str, Any], fmt: str = "text") -> str:
+    if fmt == "json":
+        return json.dumps(cov, indent=2)
+    lines = [
+        f"Doc Coverage: {cov['covered_symbols']}/{cov['total_symbols']} symbols ({cov['coverage_pct']}%) across {cov['docs_scanned']} doc(s)",
+        f"Top {len(cov['blind_spots'])} undocumented high-fan-in symbols:",
+    ]
+    for idx, item in enumerate(cov["blind_spots"], 1):
+        lines.append(
+            f"  {idx:2d}. {item['qualified_name']} ({item['caller_count']} callers) — {item['file_path']}:{item['start_line']} | {item['suggested_anchor']}"
+        )
+    return "\n".join(lines)

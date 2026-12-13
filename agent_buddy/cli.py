@@ -8,7 +8,15 @@ import sys
 from pathlib import Path
 
 from agent_buddy.config import load_config
-from agent_buddy.docs_guard import check_docs, doc_fix, doc_suggest, doc_sync, format_report
+from agent_buddy.docs_guard import (
+    check_docs,
+    doc_coverage,
+    doc_fix,
+    doc_suggest,
+    doc_sync,
+    format_coverage,
+    format_report,
+)
 from agent_buddy.indexer import CodeIndexer
 from agent_buddy.mcp_server import serve_stdio
 from agent_buddy.models import NoteStatus
@@ -119,6 +127,13 @@ def main(argv: list[str] | None = None) -> int:
     p_dfix.add_argument("--db", type=Path, default=None, help="SQLite DB path")
     p_dfix.add_argument("--dry-run", action="store_true", help="Preview anchor rewrites without writing")
 
+    p_dcov = sub.add_parser("doc-coverage", help="Report doc coverage and top undocumented high-fan-in symbols.")
+    p_dcov.add_argument("repo", type=Path, help="Repository root path")
+    p_dcov.add_argument("--db", type=Path, default=None, help="SQLite DB path")
+    p_dcov.add_argument("--top", type=int, default=10, help="Number of blind-spot symbols to show")
+    p_dcov.add_argument("--implicit", action="store_true", help="Count unambiguous backticked symbols as covered")
+    p_dcov.add_argument("--format", dest="fmt", choices=["text", "json"], default="text", help="Output format")
+
     p_hook = sub.add_parser("install-hook", help="Install a .git/hooks/pre-push hook running check-docs.")
     p_hook.add_argument("repo", type=Path, help="Repository root path")
     p_hook.add_argument("--strict", action="store_true", help="Pass --strict to check-docs in the hook")
@@ -171,6 +186,16 @@ def main(argv: list[str] | None = None) -> int:
             print(res["diff"])
         else:
             print(json.dumps(res, indent=2))
+        return 0
+
+    if args.command == "doc-coverage":
+        cov = doc_coverage(
+            repo_root=args.repo,
+            db_path=args.db,
+            top=args.top,
+            implicit=args.implicit,
+        )
+        print(format_coverage(cov, fmt=args.fmt))
         return 0
 
     if args.command == "install-hook":
