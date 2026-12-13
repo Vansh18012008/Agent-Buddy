@@ -36,7 +36,7 @@ The project combines two ideas around one code map:
 
 ## Build Principles
 
-- Start with Python repositories and Python's built-in `ast` module; keep the first implementation small and inspectable.
+- Start with Tree-sitter language plugins for Python, JavaScript/TypeScript, and Go; keep the core graph and memory layer inspectable.
 - Store the graph and memory in SQLite. Keep source code authoritative: notes never override current code.
 - Use a typed property graph with File, Symbol, Test, Note, Decision, and Task nodes, plus relationships such as `contains`, `calls`, `imports`, `tests`, `describes`, `constrains`, `reads`, `writes`, and `depends_on`.
 - Provide one task-oriented `context(task, budget)` query instead of requiring an agent to traverse the graph one tool call at a time.

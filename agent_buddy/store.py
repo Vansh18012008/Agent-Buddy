@@ -103,6 +103,14 @@ CREATE TABLE IF NOT EXISTS decisions (
 
 CREATE INDEX IF NOT EXISTS idx_decisions_target ON decisions(target_id);
 CREATE INDEX IF NOT EXISTS idx_decisions_status ON decisions(status);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS nodes_fts USING fts5(
+    id UNINDEXED,
+    name,
+    qualified_name,
+    file_path,
+    signature
+);
 """
 
 
@@ -184,6 +192,7 @@ class GraphStore:
             "DELETE FROM nodes WHERE file_path = ? AND kind IN ('File', 'Symbol', 'Test')",
             (file_path,),
         )
+        self.conn.execute("DELETE FROM nodes_fts WHERE file_path = ?", (file_path,))
         self.conn.execute("DELETE FROM files WHERE file_path = ?", (file_path,))
 
     def upsert_parsed_file(self, result: ParseResult) -> None:
@@ -254,6 +263,11 @@ class GraphStore:
             ),
         )
 
+        self.conn.execute(
+            "INSERT INTO nodes_fts(id, name, qualified_name, file_path, signature) VALUES (?, ?, ?, ?, ?)",
+            (f_id, Path(result.file_path).name, result.file_path, result.file_path, ""),
+        )
+
         for sym in result.symbols:
             self.conn.execute(
                 """
@@ -273,6 +287,10 @@ class GraphStore:
                     sym.content_hash,
                     None,
                 ),
+            )
+            self.conn.execute(
+                "INSERT INTO nodes_fts(id, name, qualified_name, file_path, signature) VALUES (?, ?, ?, ?, ?)",
+                (sym.node_id, sym.name, sym.qualified_name, sym.file_path, sym.signature),
             )
 
         for tst in result.tests:
@@ -294,6 +312,10 @@ class GraphStore:
                     tst.content_hash,
                     json.dumps({"last_result": tst.last_result}),
                 ),
+            )
+            self.conn.execute(
+                "INSERT INTO nodes_fts(id, name, qualified_name, file_path, signature) VALUES (?, ?, ?, ?, ?)",
+                (tst.node_id, tst.name, tst.qualified_name, tst.file_path, ""),
             )
 
     def insert_edges(self, edges: list[EdgeRecord]) -> None:
@@ -376,6 +398,21 @@ class GraphStore:
             ).fetchall()
         ]
         return {"file_path": file_path, "nodes": nodes, "edges": edges}
+
+    def search_fts(self, tokens: list[str], limit: int = 50) -> list[str]:
+        """Return node IDs matching FTS5 BM25 over name, qualified_name, file_path, signature."""
+        safe = ["".join(ch for ch in t if ch.isalnum() or ch == "_") for t in tokens if len(t) >= 3]
+        if not safe:
+            return []
+        fts_query = " OR ".join(dict.fromkeys(safe))
+        try:
+            rows = self.conn.execute(
+                "SELECT id FROM nodes_fts WHERE nodes_fts MATCH ? ORDER BY rank LIMIT ?",
+                (fts_query, limit),
+            ).fetchall()
+            return [r["id"] for r in rows]
+        except sqlite3.OperationalError:
+            return []
 
     def find_symbols(self, query: str, limit: int = 20) -> list[dict[str, Any]]:
         like = f"%{query}%"

@@ -37,8 +37,8 @@ tests/
 - **Metadata:** `schema_version` (integer, starting at `1`), `repo_id` (deterministic hash or configured name + root path), `indexed_at`.
 - **Nodes** (typed `kind` in `nodes` table):
   - `File`: `id` (`file:<rel_path>`), `path`, `language`, `content_hash` (SHA-256), `has_syntax_errors`.
-  - `Symbol`: `id` (`sym:<rel_path>:<qualified_name>:<start_line>`), `qualified_name`, `name`, `kind` (`module`, `class`, `function`, `method`, `interface`, `type`), `signature`, `file_path`, `start_line`, `end_line`, `content_hash`.
-  - `Test`: `id` (`test:<rel_path>:<qualified_name>:<start_line>`), `name`, `qualified_name`, `file_path`, `start_line`, `end_line`, `last_result` (`unknown` in Phase 1).
+  - `Symbol`: `id` (`sym:<rel_path>:<qualified_name>` with `#N` disambiguator for duplicates), `qualified_name`, `name`, `kind` (`module`, `class`, `function`, `method`, `interface`, `type`), `signature`, `file_path`, `start_line`, `end_line`, `content_hash`.
+  - `Test`: `id` (`test:<rel_path>:<qualified_name>` with `#N` disambiguator), `name`, `qualified_name`, `file_path`, `start_line`, `end_line`, `last_result` (`unknown` in Phase 1).
 - **Edges** (typed `kind` in `edges` table, with `confidence` (`exact`, `heuristic`, `unknown`) and `target_raw` for unresolved/dynamic targets):
   - `contains`: `File -> Symbol/Test` and `Symbol (class/function) -> Symbol (method/nested function)`
   - `imports`: `File -> File` (or `unknown` target when external/unresolved)

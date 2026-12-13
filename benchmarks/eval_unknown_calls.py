@@ -30,9 +30,21 @@ BUILTINS_AND_TEST_HELPERS = frozenset(
 )
 
 
+import re
+
 def classify_unknown(target_raw: str) -> str:
     raw = (target_raw or "").strip()
-    if not raw or any(ch in raw for ch in ("[", "(", "=>", "lambda")):
+    if not raw:
+        return "dynamic_or_computed"
+    # Static string-literal bracket member access like console['error'] or _0x27['has']
+    if re.search(r"\[\s*['\"][^'\"]+['\"]\s*\]", raw) and "=>" not in raw:
+        return "string_bracket_member"
+    # Chained calls like `foo().bar` or `expect(x).toBe` have `(` before `.`
+    if "(" in raw and "." in raw and "[" not in raw and "=>" not in raw:
+        return "chained_member_call"
+    if any(ch in raw for ch in ("[", "=>", "lambda")) or raw.startswith(("getattr(", "eval(", "exec(", "__import__(")):
+        return "dynamic_or_computed"
+    if "(" in raw:
         return "dynamic_or_computed"
     root_ident = raw.split(".")[0]
     if root_ident in BUILTINS_AND_TEST_HELPERS:

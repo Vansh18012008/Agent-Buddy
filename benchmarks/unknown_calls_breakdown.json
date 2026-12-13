@@ -1,17 +1,19 @@
 [
   {
     "repo": "Agent_Agent",
-    "unknown_calls_total": 1466,
+    "unknown_calls_total": 1533,
     "unknown_breakdown": {
-      "unresolved_member_call": 819,
-      "builtin_or_test_api": 386,
-      "dynamic_or_computed": 195,
-      "unresolved_bare_call": 66
+      "unresolved_member_call": 856,
+      "builtin_or_test_api": 398,
+      "chained_member_call": 178,
+      "unresolved_bare_call": 67,
+      "string_bracket_member": 14,
+      "dynamic_or_computed": 20
     },
-    "known_called_symbols": 159,
-    "caller_fanin_median": 2,
+    "known_called_symbols": 163,
+    "caller_fanin_median": 1,
     "caller_fanin_p95": 9,
-    "caller_fanin_max": 29
+    "caller_fanin_max": 35
   },
   {
     "repo": "pallets/flask",
@@ -19,8 +21,10 @@
     "unknown_breakdown": {
       "unresolved_bare_call": 273,
       "unresolved_member_call": 1568,
-      "dynamic_or_computed": 166,
-      "builtin_or_test_api": 401
+      "dynamic_or_computed": 42,
+      "builtin_or_test_api": 401,
+      "chained_member_call": 77,
+      "string_bracket_member": 47
     },
     "known_called_symbols": 270,
     "caller_fanin_median": 1.0,
@@ -33,7 +37,9 @@
     "unknown_breakdown": {
       "unresolved_bare_call": 13555,
       "builtin_or_test_api": 5035,
-      "dynamic_or_computed": 61275,
+      "dynamic_or_computed": 2128,
+      "string_bracket_member": 57119,
+      "chained_member_call": 2028,
       "unresolved_member_call": 4924
     },
     "known_called_symbols": 10323,

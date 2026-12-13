@@ -157,14 +157,15 @@ class ContextRetriever:
                 }
             )
 
-        # 1. Seed scoring against names, qualified names, signatures, and note text
+        # 1. Seed scoring against names, qualified names, file paths, signatures, FTS5, and note text
         seeds: dict[str, float] = {}
+        fts_hits = set(self.store.search_fts(tokens, limit=50))
         for nid, node in node_by_id.items():
             if node["kind"] not in {NodeKind.FILE.value, NodeKind.SYMBOL.value, NodeKind.TEST.value}:
                 continue
-            hay_name = f"{node['name']} {node['qualified_name']}".lower()
+            hay_name = f"{node['name']} {node['qualified_name']} {node['file_path']}".lower()
             hay_sig = (node["signature"] or "").lower()
-            score = 0.0
+            score = 3.0 if nid in fts_hits else 0.0
             for tok in tokens:
                 if tok == node["name"].lower():
                     score += 4.0
