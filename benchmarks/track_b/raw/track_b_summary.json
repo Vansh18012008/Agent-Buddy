@@ -1,0 +1,156 @@
+{
+  "trials": 5,
+  "hash_on": {
+    "resolve_rate": {
+      "n": 5,
+      "mean": 1.0,
+      "std": 0.0,
+      "ci95": 0.0
+    },
+    "total_tokens": {
+      "n": 5,
+      "mean": 29162.0,
+      "std": 2835.914,
+      "ci95": 3520.688
+    },
+    "cache_inclusive_tokens": {
+      "n": 5,
+      "mean": 102514.0,
+      "std": 17202.9,
+      "ci95": 21356.797
+    },
+    "elapsed_s": {
+      "n": 5,
+      "mean": 42.668,
+      "std": 5.209,
+      "ci95": 6.467
+    }
+  },
+  "hash_off": {
+    "resolve_rate": {
+      "n": 5,
+      "mean": 1.0,
+      "std": 0.0,
+      "ci95": 0.0
+    },
+    "total_tokens": {
+      "n": 5,
+      "mean": 32702.2,
+      "std": 3463.143,
+      "ci95": 4299.371
+    },
+    "cache_inclusive_tokens": {
+      "n": 5,
+      "mean": 119529.0,
+      "std": 16196.731,
+      "ci95": 20107.674
+    },
+    "elapsed_s": {
+      "n": 5,
+      "mean": 47.958,
+      "std": 4.896,
+      "ci95": 6.078
+    }
+  },
+  "paired_tokens_diff": {
+    "n": 5,
+    "diff_mean": -3540.2,
+    "t_stat": -1.98
+  },
+  "runs": {
+    "hash_on": [
+      {
+        "trial": 1,
+        "condition": "hash_on",
+        "status": "SUCCESS",
+        "resolved": true,
+        "elapsed_s": 51.28,
+        "total_tokens": 33945,
+        "cache_inclusive_tokens": 130837
+      },
+      {
+        "trial": 2,
+        "condition": "hash_on",
+        "status": "SUCCESS",
+        "resolved": true,
+        "elapsed_s": 41.57,
+        "total_tokens": 27007,
+        "cache_inclusive_tokens": 88315
+      },
+      {
+        "trial": 3,
+        "condition": "hash_on",
+        "status": "SUCCESS",
+        "resolved": true,
+        "elapsed_s": 37.12,
+        "total_tokens": 27048,
+        "cache_inclusive_tokens": 89111
+      },
+      {
+        "trial": 4,
+        "condition": "hash_on",
+        "status": "SUCCESS",
+        "resolved": true,
+        "elapsed_s": 42.17,
+        "total_tokens": 29059,
+        "cache_inclusive_tokens": 102319
+      },
+      {
+        "trial": 5,
+        "condition": "hash_on",
+        "status": "SUCCESS",
+        "resolved": true,
+        "elapsed_s": 41.2,
+        "total_tokens": 28751,
+        "cache_inclusive_tokens": 101988
+      }
+    ],
+    "hash_off": [
+      {
+        "trial": 1,
+        "condition": "hash_off",
+        "status": "SUCCESS",
+        "resolved": true,
+        "elapsed_s": 54.41,
+        "total_tokens": 34205,
+        "cache_inclusive_tokens": 126104
+      },
+      {
+        "trial": 2,
+        "condition": "hash_off",
+        "status": "SUCCESS",
+        "resolved": true,
+        "elapsed_s": 45.21,
+        "total_tokens": 29104,
+        "cache_inclusive_tokens": 102089
+      },
+      {
+        "trial": 3,
+        "condition": "hash_off",
+        "status": "SUCCESS",
+        "resolved": true,
+        "elapsed_s": 50.93,
+        "total_tokens": 36571,
+        "cache_inclusive_tokens": 132859
+      },
+      {
+        "trial": 4,
+        "condition": "hash_off",
+        "status": "SUCCESS",
+        "resolved": true,
+        "elapsed_s": 47.41,
+        "total_tokens": 34664,
+        "cache_inclusive_tokens": 134440
+      },
+      {
+        "trial": 5,
+        "condition": "hash_off",
+        "status": "SUCCESS",
+        "resolved": true,
+        "elapsed_s": 41.83,
+        "total_tokens": 28967,
+        "cache_inclusive_tokens": 102153
+      }
+    ]
+  }
+}

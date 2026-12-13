@@ -135,6 +135,12 @@ Measured on `Agent_Agent`, `pallets/flask`, and `typescript-eslint` (`budget=400
 - **Gold-file `Recall@budget` ([eval_retrieval_quality.py](benchmarks/eval_retrieval_quality.py), [retrieval_quality.json](benchmarks/retrieval_quality.json)):** On `pallets/flask`, 2-hop PPR achieves `1.000` recall (`0.900` MRR) across `1k/2k/4k/8k` budgets vs. `0.900` (`0.800` MRR) for keyword-only matching. On `typescript-eslint` (2,882 files), cold-start keyword/PPR recall is `0.10–0.20` when natural-language task prompts do not match internal symbol names—motivating symbol-tied session notes.
 - **Controlled Staleness & False-Positive Study ([eval_staleness_ablation.py](benchmarks/eval_staleness_ablation.py), [staleness_ablation.json](benchmarks/staleness_ablation.json)):** Across 4 semantic and 4 cosmetic mutations, raw-byte hashing catches `100%` of semantic changes but triggers `100%` false-positive staleness on whitespace/comment edits, whereas whitespace/comment-normalized hashing achieves `100%` true-positive and `0%` false-positive staleness. Direct callers are accurately flagged `check` while unrelated siblings remain `fresh`.
 
+### 6. Track B: Repeated-Run Hash-Verification On vs. Off Study (`n=5`, 95% CI)
+Using [run_track_b.py](benchmarks/track_b/run_track_b.py) ([track_b_summary.json](benchmarks/track_b/raw/track_b_summary.json)), we ran `5` paired trials (`10` runs) where Session 1 notes (`8%` tax) drifted to `12%` tax:
+- **`hash_on` (`stale` + `check` surfaced):** `1.00` resolve rate, `29,162 ± 3,521` CLI tokens, `102,514 ± 21,357` cache-inclusive tokens, `42.7 ± 6.5 s`.
+- **`hash_off` (stale notes falsely marked `fresh`):** `1.00` resolve rate, `32,702 ± 4,299` CLI tokens, `119,529 ± 20,108` cache-inclusive tokens, `48.0 ± 6.1 s`.
+- **Paired comparison (`hash_on - hash_off`):** `hash_on` used fewer CLI tokens in **5/5** trials (`-3,540` CLI tokens / `-10.8%`, `-17,015` cache-inclusive / `-14.2%`, `-5.3 s`, paired `t = -1.98`, `df = 4`).
+
 ## Related Work & Positioning
 
 - **Repo-map & graph retrieval (Aider repo map, RepoGraph, CodeRAG, `cgraphy` 0.1.2):** Aider and `cgraphy` (an MIT-licensed Tree-sitter + PageRank MCP code-graph tool used as our Phase 0/4 baseline) use PageRank over AST/call graphs for structural context. Agent Buddy differentiates by tying **mutable, hash-verified session notes and decisions** to symbols and propagating `"check"` flags to direct callers upon code drift, and auto-bypassing the graph on small cold-start repositories (`<200` files).
