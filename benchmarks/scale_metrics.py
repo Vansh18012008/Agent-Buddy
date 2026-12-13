@@ -38,70 +38,81 @@ REPOS: list[tuple[str, Path, list[str]]] = [
 ]
 
 
-def measure_repo(name: str, repo_root: Path, queries: list[str]) -> dict[str, Any]:
-    with tempfile.TemporaryDirectory(prefix="ab_scale_") as td:
-        db_path = Path(td) / "graph.sqlite"
-        indexer = CodeIndexer()
+def measure_repo(name: str, repo_root: Path, queries: list[str], repeats: int = 3) -> dict[str, Any]:
+    full_times: list[float] = []
+    noop_times: list[float] = []
+    stats: dict[str, Any] = {}
+    query_metrics: list[dict[str, Any]] = []
+    full_rep = None
+    noop_rep = None
+    db_mb = 0.0
 
-        # 1. Cold full index
-        t0 = time.perf_counter()
-        full_rep = indexer.index(repo_root, db_path, full=True)
-        full_s = round(time.perf_counter() - t0, 3)
-        db_mb = round(db_path.stat().st_size / (1024 * 1024), 3)
+    for rep_idx in range(repeats):
+        with tempfile.TemporaryDirectory(prefix="ab_scale_") as td:
+            db_path = Path(td) / "graph.sqlite"
+            indexer = CodeIndexer()
 
-        # 2. Incremental no-op index
-        t1 = time.perf_counter()
-        noop_rep = indexer.index(repo_root, db_path, full=False)
-        noop_ms = round((time.perf_counter() - t1) * 1000, 2)
+            t0 = time.perf_counter()
+            full_rep = indexer.index(repo_root, db_path, full=True)
+            full_times.append(round(time.perf_counter() - t0, 3))
+            db_mb = round(db_path.stat().st_size / (1024 * 1024), 3)
 
-        # 3. Graph stats & retrieval benchmarks
-        store = GraphStore(db_path, repo_id=name)
-        try:
-            stats = store.stats()
-            retriever = ContextRetriever(store, repo_root)
-            query_metrics: list[dict[str, Any]] = []
-            for q in queries:
-                qt0 = time.perf_counter()
-                ctx = retriever.get_context(q, budget=4000)
-                q_ms = round((time.perf_counter() - qt0) * 1000, 2)
-                query_metrics.append(
-                    {
-                        "query": q,
-                        "latency_ms": q_ms,
-                        "seed_count": ctx["seed_count"],
-                        "signatures": len(ctx["signatures"]),
-                        "related_tests": len(ctx["related_tests"]),
-                        "code_snippets": len(ctx["code_snippets"]),
-                        "used_tokens": ctx["used_tokens"],
-                        "omitted_count": ctx["omitted_count"],
-                    }
-                )
-        finally:
-            store.close()
+            t1 = time.perf_counter()
+            noop_rep = indexer.index(repo_root, db_path, full=False)
+            noop_times.append(round((time.perf_counter() - t1) * 1000, 2))
 
-        latencies = [qm["latency_ms"] for qm in query_metrics]
-        symbols_count = stats["nodes"].get("Symbol", 0)
-        tests_count = stats["nodes"].get("Test", 0)
-        total_edges = sum(e["count"] for e in stats["edges"])
+            if rep_idx == repeats - 1:
+                store = GraphStore(db_path, repo_id=name)
+                try:
+                    stats = store.stats()
+                    retriever = ContextRetriever(store, repo_root)
+                    for q in queries:
+                        qt0 = time.perf_counter()
+                        ctx = retriever.get_context(q, budget=4000)
+                        q_ms = round((time.perf_counter() - qt0) * 1000, 2)
+                        query_metrics.append(
+                            {
+                                "query": q,
+                                "latency_ms": q_ms,
+                                "seed_count": ctx["seed_count"],
+                                "signatures": len(ctx["signatures"]),
+                                "related_tests": len(ctx["related_tests"]),
+                                "code_snippets": len(ctx["code_snippets"]),
+                                "used_tokens": ctx["used_tokens"],
+                                "omitted_count": ctx["omitted_count"],
+                            }
+                        )
+                finally:
+                    store.close()
 
-        return {
-            "repo": name,
-            "files": full_rep.total_files_seen,
-            "symbols": symbols_count,
-            "tests": tests_count,
-            "total_edges": total_edges,
-            "files_with_syntax_errors": stats["files_with_syntax_errors"],
-            "full_index_seconds": full_s,
-            "files_per_second": round(full_rep.total_files_seen / max(0.001, full_s), 1),
-            "symbols_per_second": round(symbols_count / max(0.001, full_s), 1),
-            "noop_incremental_ms": noop_ms,
-            "noop_skipped": noop_rep.skipped_unchanged,
-            "db_size_mb": db_mb,
-            "edges_breakdown": stats["edges"],
-            "retrieval_median_ms": round(statistics.median(latencies), 2) if latencies else 0.0,
-            "retrieval_max_ms": max(latencies) if latencies else 0.0,
-            "queries": query_metrics,
-        }
+    assert full_rep is not None and noop_rep is not None
+    full_s = round(statistics.median(full_times), 3)
+    noop_ms = round(statistics.median(noop_times), 2)
+    latencies = [qm["latency_ms"] for qm in query_metrics]
+    symbols_count = stats["nodes"].get("Symbol", 0)
+    tests_count = stats["nodes"].get("Test", 0)
+    total_edges = sum(e["count"] for e in stats["edges"])
+
+    return {
+        "repo": name,
+        "repeats": repeats,
+        "files": full_rep.total_files_seen,
+        "symbols": symbols_count,
+        "tests": tests_count,
+        "total_edges": total_edges,
+        "files_with_syntax_errors": stats["files_with_syntax_errors"],
+        "full_index_seconds": full_s,
+        "full_index_all_runs": full_times,
+        "files_per_second": round(full_rep.total_files_seen / max(0.001, full_s), 1),
+        "symbols_per_second": round(symbols_count / max(0.001, full_s), 1),
+        "noop_incremental_ms": noop_ms,
+        "noop_skipped": noop_rep.skipped_unchanged,
+        "db_size_mb": db_mb,
+        "edges_breakdown": stats["edges"],
+        "retrieval_median_ms": round(statistics.median(latencies), 2) if latencies else 0.0,
+        "retrieval_max_ms": max(latencies) if latencies else 0.0,
+        "queries": query_metrics,
+    }
 
 
 def main() -> int:

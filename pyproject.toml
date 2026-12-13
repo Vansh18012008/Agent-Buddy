@@ -5,7 +5,10 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "agent-buddy"
 version = "0.1.0"
-description = "Language-independent code graph memory and coordination layer for coding agents"
+description = "Content-hash-verified persistent symbol memory and caller staleness propagation for coding agents"
+readme = "README.md"
+license = "MIT"
+authors = [{ name = "Vansh Raj Singh Chauhan" }]
 requires-python = ">=3.11"
 dependencies = [
   "tree-sitter>=0.25",

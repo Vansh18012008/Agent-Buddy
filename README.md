@@ -117,32 +117,36 @@ When code changes on re-index:
 | TypeScript (`typescript-eslint`) | cgraphy | 757,632 | 11,018,521 | 1,071.4s | 5/5 passed |
 | TypeScript (`typescript-eslint`) | **agent_buddy** | 773,399 | 9,473,836 | 1,621.1s | 5/5 passed |
 
+**Cold-start finding:** Without prior session notes, `agent_buddy` used **+12.4% more CLI tokens on Flask** and **+17.5% more CLI tokens on `typescript-eslint`** than `Plain` exploration (and took longer overall), confirming that cold-start graph/MCP overhead does not beat `Plain` search.
+
 ### 2. Resumed-Memory Study on `typescript-eslint` (Phase 7)
-Pre-populating Session 1 notes (`T1`, `T5`) in [PHASE_SEVEN.md](PHASE_SEVEN.md):
-- **`T5` (`parse.test.ts`):** `resumed_agent_buddy` used `172,359` CLI total (`2,842,420` cache-inclusive, `TTFE=209.9s`) — **34.2% fewer cache-inclusive tokens than `plain`** (`4.32M`) and **14.5% fewer than cold `agent_buddy`** (`3.32M`), while cutting TTFE by `65.2s`.
-- **`T1` (`ScopeManager`):** `resumed_agent_buddy` used `203,907` CLI total (`3,680,082` cache-inclusive, `TTFE=217.7s`), passing all focused tests.
+Using **author-written** Session 1 notes (`T1`, `T5`) in [PHASE_SEVEN.md](PHASE_SEVEN.md) (Session 1 indexing/note-writing cost is not charged against Session 2):
+- **`T5` (`parse.test.ts`):** `resumed_agent_buddy` used `172,359` CLI total (`2,842,420` cache-inclusive, `TTFE=209.9s`) vs. `Plain` (`232,429` CLI / `4,316,867` cache-inclusive, `TTFE=275.1s`) and cold `agent_buddy` (`190,381` CLI / `3,324,280` cache-inclusive). Note: `T5 plain` ran `603.1s` (past the `600s` print timeout), so its upper bound may be censored.
+- **`T1` (`ScopeManager`):** `resumed_agent_buddy` used `203,907` CLI total (`3,680,082` cache-inclusive, `TTFE=217.7s`), which is **2.18× worse in cache-inclusive tokens** than `Plain` (`1,686,313`) due to extra verification turns (`n=1`).
 
-### 3. Scheduling Dry-Run Benchmark (Phase 9)
-3 independent tasks with `0.25s` simulated model wait in [PHASE_NINE.md](PHASE_NINE.md): `sequential` (`0.964s`, `0` conflicts) vs. `scheduled_w2` (`0.688s`, `0` conflicts).
+### 3. Simulated Dry-Run Scheduling Sanity Check (Phase 9)
+3 independent tasks with `0.25s` simulated model wait in [PHASE_NINE.md](PHASE_NINE.md): `sequential` (`0.964s`, `0` conflicts) vs. `scheduled_w2` (`0.688s`, `0` conflicts). No live multi-LLM scheduling runs have been executed yet.
 
-### 4. Scale, Incremental & Retrieval Metrics ([benchmarks/scale_metrics.py](benchmarks/scale_metrics.py))
-Measured on `Agent_Agent`, `pallets/flask`, and `typescript-eslint` (`budget=4000`, saved in [benchmarks/scale_metrics.json](benchmarks/scale_metrics.json)):
+### 4. Scale, Incremental & Retrieval Metrics (3-Repeat Medians, [benchmarks/scale_metrics.py](benchmarks/scale_metrics.py))
+Measured across 3 repeats per repository (`budget=4000`, saved in [benchmarks/scale_metrics.json](benchmarks/scale_metrics.json)):
 
-| Repository | Files | Symbols | Tests | Edges | Full index | Throughput | No-op incremental | Retrieval median | DB size |
+| Repository | Files | Symbols | Tests | Edges | Median full index | Throughput | Median no-op | Retrieval median | DB size |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `Agent_Agent` | 36 | 186 | 26 | 2,822 | 0.153s | 235.3 files/s | 5.29ms | 13.07ms | 1.50 MB |
-| `pallets/flask` | 83 | 1,225 | 397 | 6,233 | 0.291s | 285.2 files/s | 12.43ms | 32.18ms | 3.27 MB |
-| `typescript-eslint` | 2,882 | 29,557 | 1,000 | 156,595 | 12.816s | 224.9 files/s | 442.77ms | 377.25ms | 143.79 MB |
+| `Agent_Agent` | 38 | 192 | 26 | 2,952 | 0.148s | 256.8 files/s | 5.30ms | 13.35ms | 1.56 MB |
+| `pallets/flask` | 83 | 1,225 | 397 | 6,233 | 0.297s | 279.5 files/s | 13.03ms | 34.25ms | 3.27 MB |
+| `typescript-eslint` | 2,882 | 29,557 | 1,000 | 156,595 | 12.678s | 227.3 files/s | 426.13ms | 374.53ms | 143.79 MB |
 
-### 5. Retrieval Quality (`Recall@budget`) & Staleness Ablations (Zero-LLM)
-- **Gold-file `Recall@budget` ([eval_retrieval_quality.py](benchmarks/eval_retrieval_quality.py), [retrieval_quality.json](benchmarks/retrieval_quality.json)):** On `pallets/flask`, 2-hop PPR achieves `1.000` recall (`0.900` MRR) across `1k/2k/4k/8k` budgets vs. `0.900` (`0.800` MRR) for keyword-only matching. On `typescript-eslint` (2,882 files), cold-start keyword/PPR recall is `0.10–0.20` when natural-language task prompts do not match internal symbol names—motivating symbol-tied session notes.
-- **Controlled Staleness & False-Positive Study ([eval_staleness_ablation.py](benchmarks/eval_staleness_ablation.py), [staleness_ablation.json](benchmarks/staleness_ablation.json)):** Across 4 semantic and 4 cosmetic mutations, raw-byte hashing catches `100%` of semantic changes but triggers `100%` false-positive staleness on whitespace/comment edits, whereas whitespace/comment-normalized hashing achieves `100%` true-positive and `0%` false-positive staleness. Direct callers are accurately flagged `check` while unrelated siblings remain `fresh`.
+### 5. Retrieval Quality, Staleness & Unknown-Call Ablations (Zero-LLM)
+- **Gold-file `Recall@budget` ([eval_retrieval_quality.py](benchmarks/eval_retrieval_quality.py), [retrieval_quality.json](benchmarks/retrieval_quality.json)):** On `pallets/flask`, 2-hop PPR achieves `1.000` recall (`0.900` MRR) across `1k/2k/4k/8k` budgets vs. `0.900` (`0.800` MRR) for keyword-only matching. On `typescript-eslint`, cold-start keyword/PPR recall is `0.10–0.20` when natural-language task prompts do not match internal symbol names.
+- **Controlled Staleness & AST-Hash Study ([eval_staleness_ablation.py](benchmarks/eval_staleness_ablation.py), [staleness_ablation.json](benchmarks/staleness_ablation.json)):** Across 4 semantic and 4 cosmetic mutations, raw-byte hashing catches `100%` of semantic changes but triggers `100%` false-positive staleness on whitespace/comment edits, whereas both regex-normalized and Tree-sitter AST-normalized hashing achieve `100%` true-positive and `0%` false-positive staleness. Direct callers are flagged `check` while unrelated siblings remain `fresh`.
+- **Git-History Replay ([eval_git_history_staleness.py](benchmarks/eval_git_history_staleness.py), [git_history_staleness.json](benchmarks/git_history_staleness.json)):** Replayed 15 commits on `Agent_Agent` with 6 seeded initial notes (`6` `fresh`, `0` `stale` across non-mutating doc/benchmark commits).
+- **Unknown-Call Breakdown & Caller Fan-In ([eval_unknown_calls.py](benchmarks/eval_unknown_calls.py), [unknown_calls_breakdown.json](benchmarks/unknown_calls_breakdown.json)):** Of `2,408` unknown calls in Flask (`69%` of all calls), `1,568` are `unresolved_member_call`, `401` `builtin_or_test_api`, `273` `unresolved_bare_call`, and `166` `dynamic_or_computed` (caller fan-in median `1.0`, p95 `11`, max `45`). Of `84,789` unknown calls in `typescript-eslint` (`71%` of all calls), `61,275` are `dynamic_or_computed`, `13,555` `unresolved_bare_call`, `5,035` `builtin_or_test_api`, and `4,924` `unresolved_member_call` (caller fan-in median `1`, p95 `5`, max `409`).
 
 ### 6. Track B: Repeated-Run Hash-Verification On vs. Off Study (`n=5`, 95% CI)
-Using [run_track_b.py](benchmarks/track_b/run_track_b.py) ([track_b_summary.json](benchmarks/track_b/raw/track_b_summary.json)), we ran `5` paired trials (`10` runs) where Session 1 notes (`8%` tax) drifted to `12%` tax:
+Using [run_track_b.py](benchmarks/track_b/run_track_b.py) ([track_b_summary.json](benchmarks/track_b/raw/track_b_summary.json)), we ran `5` paired trials (`10` runs) on a 4-file billing repo where Session 1 notes (`8%` tax) drifted to `12%` tax:
 - **`hash_on` (`stale` + `check` surfaced):** `1.00` resolve rate, `29,162 ± 3,521` CLI tokens, `102,514 ± 21,357` cache-inclusive tokens, `42.7 ± 6.5 s`.
 - **`hash_off` (stale notes falsely marked `fresh`):** `1.00` resolve rate, `32,702 ± 4,299` CLI tokens, `119,529 ± 20,108` cache-inclusive tokens, `48.0 ± 6.1 s`.
-- **Paired comparison (`hash_on - hash_off`):** `hash_on` used fewer CLI tokens in **5/5** trials (`-3,540` CLI tokens / `-10.8%`, `-17,015` cache-inclusive / `-14.2%`, `-5.3 s`, paired `t = -1.98`, `df = 4`).
+- **Interpretation:** Both conditions achieved `100%` resolve rate because the agent's `pytest` loop self-corrected against the source code, so this experiment does **not** show error prevention. `hash_on` used fewer CLI tokens in `5/5` pairs (`-3,540` CLI tokens / `-10.8%`, `-5.3 s`), but `t = -1.98` (`df = 4`, `p ≈ 0.12`, 95% CI spans zero; sign-test `p = 0.0625`) is **not statistically significant** at `n=5`.
 
 ## Related Work & Positioning
 
@@ -152,14 +156,16 @@ Using [run_track_b.py](benchmarks/track_b/run_track_b.py) ([track_b_summary.json
 
 ## Threats to Validity & Reproduction
 
-- **Sample size & ceiling effect:** Initial Phase 0/4/7 agent runs use `n=1` per task-condition on `agy` CLI 1.1.13, and all 10 regression tasks hit 100% focused test pass rate (ceiling effect). Multi-run (`n >= 5`) evaluations across multiple models/agents and harder benchmarks (e.g., SWE-bench Lite) are needed for statistical claims.
+- **Model & CLI identity:** All agent runs used `agy` CLI 1.1.13 (`agy models` timed out in Phase 0 so the exact backend model string was not exposed by CLI; the interactive IDE session used Gemini 4 Hydrogen (Medium)).
+- **Sample size & ceiling effect:** Phase 0/4/7 agent runs use `n=1` per task-condition and hit `100%` focused test pass rate; Track B uses `n=5` on a 4-file repo (`p ≈ 0.12`, `100%` resolve rate). Multi-run (`n >= 5`) evaluations across multiple models/agents on harder benchmarks (e.g., SWE-bench Lite) and non-locally-verifiable invariants are needed before making statistical or error-prevention claims.
+- **Go plugin scope:** [go_plugin.py](agent_buddy/plugins/go_plugin.py) is unit-tested in [PHASE_EIGHT.md](PHASE_EIGHT.md) and has not yet been evaluated on an external Go repository.
 - **Benchmark contamination:** `pallets/flask` and `typescript-eslint` are public repositories present in model pretraining data.
-- **Scheduler evidence:** Phase 9 currently reports a deterministic `dry-run` sanity check (`0.98s` vs. `0.723s`), not live multi-LLM worker runs.
-- **One-command reproduction (tests + zero-LLM ablations):** `./reproduce.sh`
+- **Scheduler evidence:** Phase 9 reports a deterministic `dry-run` sanity check (`0.964s` → `0.688s`), not live multi-LLM worker runs.
+- **One-command reproduction (from a clean clone):** `./reproduce.sh`
 - **License:** [MIT](LICENSE)
 
 ## Notebook, CI & Phase Logs
 
 - **Interactive Walkthrough Notebook:** [notebooks/Agent_Buddy_Overview.ipynb](notebooks/Agent_Buddy_Overview.ipynb)
-- **CI Workflow:** [.github/workflows/ci.yml](.github/workflows/ci.yml) (`pytest -v` on push/PR to `main`)
-- **Phase Logs:** [TODO.md](TODO.md) | [PHASE_ZERO.md](PHASE_ZERO.md) | [PHASE_ONE.md](PHASE_ONE.md) | [PHASE_TWO.md](PHASE_TWO.md) | [PHASE_THREE.md](PHASE_THREE.md) | [PHASE_FOUR.md](PHASE_FOUR.md) | [PHASE_FIVE.md](PHASE_FIVE.md) | [PHASE_SIX.md](PHASE_SIX.md) | [PHASE_SEVEN.md](PHASE_SEVEN.md) | [PHASE_NINE.md](PHASE_NINE.md)
+- **CI Workflow:** [.github/workflows/ci.yml](.github/workflows/ci.yml) (`pytest -v` on Python `3.11`, `3.12`, `3.13`)
+- **Phase Logs:** [TODO.md](TODO.md) | [PHASE_ZERO.md](PHASE_ZERO.md) | [PHASE_ONE.md](PHASE_ONE.md) | [PHASE_TWO.md](PHASE_TWO.md) | [PHASE_THREE.md](PHASE_THREE.md) | [PHASE_FOUR.md](PHASE_FOUR.md) | [PHASE_FIVE.md](PHASE_FIVE.md) | [PHASE_SIX.md](PHASE_SIX.md) | [PHASE_SEVEN.md](PHASE_SEVEN.md) | [PHASE_EIGHT.md](PHASE_EIGHT.md) | [PHASE_NINE.md](PHASE_NINE.md)

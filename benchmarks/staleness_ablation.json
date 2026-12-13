@@ -9,6 +9,10 @@
     "true_positive_rate": 1.0,
     "false_positive_rate": 0.0
   },
+  "ast_normalized_hash": {
+    "true_positive_rate": 1.0,
+    "false_positive_rate": 0.0
+  },
   "caller_propagation": {
     "direct_caller_status": "check",
     "unrelated_sibling_status": "fresh"

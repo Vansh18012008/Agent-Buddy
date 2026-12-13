@@ -1,8 +1,8 @@
-# Phase 9: Live Multi-Worker Scheduling Benchmark
+# Phase 9: Simulated Dry-Run Scheduling Benchmark
 
 ## Status
 
-Benchmark runner implemented and verified in `--mode dry-run` (`sequential` vs. `scheduled_w2`). Live `--mode agy` runs remain gated on `--allow-live` and API-key concurrency > 1.
+Dry-run sanity check implemented (`--mode dry-run`). Live multi-LLM worker runs are not yet performed and remain gated on `--allow-live` and API-key concurrency > 1.
 
 ## Results (`--mode dry-run`, 3 independent tasks with 0.25s simulated model wait)
 

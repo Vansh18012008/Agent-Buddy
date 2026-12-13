@@ -16,10 +16,37 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+import tree_sitter
+import tree_sitter_python
+
 from agent_buddy.indexer import CodeIndexer
 from agent_buddy.models import NoteStatus
 from agent_buddy.notes import NoteManager
 from agent_buddy.store import GraphStore
+
+_PY_LANG = tree_sitter.Language(tree_sitter_python.language())
+_PY_PARSER = tree_sitter.Parser(_PY_LANG)
+
+
+def ast_normalized_hash(src: str) -> str:
+    """Tree-sitter AST token hash ignoring comments and formatting whitespace."""
+    b = src.encode("utf-8")
+    tree = _PY_PARSER.parse(b)
+    tokens: list[str] = []
+
+    def _visit(node: tree_sitter.Node) -> None:
+        if node.type == "comment":
+            return
+        if not node.children:
+            txt = b[node.start_byte : node.end_byte].decode("utf-8", errors="replace").strip()
+            if txt:
+                tokens.append(f"{node.type}:{txt}")
+            return
+        for ch in node.children:
+            _visit(ch)
+
+    _visit(tree.root_node)
+    return hashlib.sha256("\n".join(tokens).encode("utf-8")).hexdigest()
 
 
 def normalized_code_hash(src: str) -> str:
@@ -46,8 +73,8 @@ def run_study() -> dict[str, Any]:
         ("multi_space_align", "def calc(x: int) -> int:\n    return x + 1\n", "def calc(x: int) -> int:\n    return   x + 1\n"),
     ]
 
-    raw_tp, norm_tp = 0, 0
-    raw_fp, norm_fp = 0, 0
+    raw_tp, norm_tp, ast_tp = 0, 0, 0
+    raw_fp, norm_fp, ast_fp = 0, 0, 0
 
     with tempfile.TemporaryDirectory(prefix="ab_stale_") as td:
         base = Path(td)
@@ -74,6 +101,8 @@ def run_study() -> dict[str, Any]:
                 raw_tp += 1
             if normalized_code_hash(before) != normalized_code_hash(after):
                 norm_tp += 1
+            if ast_normalized_hash(before) != ast_normalized_hash(after):
+                ast_tp += 1
 
         for label, before, after in cosmetic_cases:
             repo = base / f"cos_{label}"
@@ -96,6 +125,8 @@ def run_study() -> dict[str, Any]:
                 raw_fp += 1
             if normalized_code_hash(before) != normalized_code_hash(after):
                 norm_fp += 1
+            if ast_normalized_hash(before) != ast_normalized_hash(after):
+                ast_fp += 1
 
         # Caller propagation & unrelated sibling precision
         repo = base / "caller_study"
@@ -128,6 +159,10 @@ def run_study() -> dict[str, Any]:
         "normalized_hash": {
             "true_positive_rate": norm_tp / len(semantic_cases),
             "false_positive_rate": norm_fp / len(cosmetic_cases),
+        },
+        "ast_normalized_hash": {
+            "true_positive_rate": ast_tp / len(semantic_cases),
+            "false_positive_rate": ast_fp / len(cosmetic_cases),
         },
         "caller_propagation": {
             "direct_caller_status": caller_status,
