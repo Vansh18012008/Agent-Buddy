@@ -1,0 +1,552 @@
+{
+  "commits_with_check": 20,
+  "balanced_sample_size": 53,
+  "true_positives": 41,
+  "fp_non_behavioral": 9,
+  "fp_false_edge": 3,
+  "pooled_precision": 0.7736,
+  "pooled_95ci": [
+    0.5789,
+    0.9423
+  ],
+  "per_commit_macro_precision": 0.8,
+  "per_commit_95ci": [
+    0.6167,
+    0.95
+  ],
+  "items": [
+    {
+      "index": 0,
+      "commit": "10bdf61a",
+      "caller_name": "RequestContext.__init__",
+      "changed_callees": [
+        "Flask.create_url_adapter"
+      ],
+      "label": "TP",
+      "reason": "RequestContext.__init__ calls create_url_adapter; SERVER_NAME host/subdomain logic changed"
+    },
+    {
+      "index": 1,
+      "commit": "10bdf61a",
+      "caller_name": "Flask.url_for",
+      "changed_callees": [
+        "Flask.create_url_adapter"
+      ],
+      "label": "TP",
+      "reason": "Flask.url_for calls create_url_adapter; SERVER_NAME host/subdomain logic changed"
+    },
+    {
+      "index": 2,
+      "commit": "10bdf61a",
+      "caller_name": "AppContext.__init__",
+      "changed_callees": [
+        "Flask.create_url_adapter"
+      ],
+      "label": "TP",
+      "reason": "AppContext.__init__ calls create_url_adapter; SERVER_NAME host/subdomain logic changed"
+    },
+    {
+      "index": 3,
+      "commit": "33012325",
+      "caller_name": "stream_with_context.decorator",
+      "changed_callees": [
+        "stream_with_context"
+      ],
+      "label": "FP_non_behavioral",
+      "reason": "stream_with_context overload/typing annotation change only"
+    },
+    {
+      "index": 4,
+      "commit": "33012325",
+      "caller_name": "Flask.open_instance_resource",
+      "changed_callees": [
+        "FlaskClient.open"
+      ],
+      "label": "FP_false_edge",
+      "reason": "Flask.open_instance_resource calls builtin open(), not FlaskClient.open"
+    },
+    {
+      "index": 5,
+      "commit": "33012325",
+      "caller_name": "Flask.open_resource",
+      "changed_callees": [
+        "FlaskClient.open"
+      ],
+      "label": "FP_false_edge",
+      "reason": "Flask.open_resource calls builtin open(), not FlaskClient.open"
+    },
+    {
+      "index": 6,
+      "commit": "4b8bde97",
+      "caller_name": "Flask.__call__",
+      "changed_callees": [
+        "Flask.wsgi_app"
+      ],
+      "label": "TP",
+      "reason": "Flask.__call__ calls wsgi_app; error-ignoring runtime check changed"
+    },
+    {
+      "index": 7,
+      "commit": "4e6384da",
+      "caller_name": "stream_with_context.decorator",
+      "changed_callees": [
+        "stream_with_context"
+      ],
+      "label": "FP_non_behavioral",
+      "reason": "stream_with_context return type annotation change only"
+    },
+    {
+      "index": 8,
+      "commit": "4e6384da",
+      "caller_name": "Config.__init__",
+      "changed_callees": [
+        "App.__init__"
+      ],
+      "label": "FP_non_behavioral",
+      "reason": "Config.__init__ -> App.__init__ only added `-> None` annotation"
+    },
+    {
+      "index": 9,
+      "commit": "4e6384da",
+      "caller_name": "TestStreaming.test_streaming_with_context_and_custom_close.index",
+      "changed_callees": [
+        "stream_with_context"
+      ],
+      "label": "FP_non_behavioral",
+      "reason": "stream_with_context return type annotation change only"
+    },
+    {
+      "index": 10,
+      "commit": "70d04b5a",
+      "caller_name": "test_add_template_filter_with_name_and_template.index",
+      "changed_callees": [
+        "render_template"
+      ],
+      "label": "TP",
+      "reason": "render_template switched from current_app to app_ctx"
+    },
+    {
+      "index": 11,
+      "commit": "70d04b5a",
+      "caller_name": "test_before_render_template.index",
+      "changed_callees": [
+        "render_template"
+      ],
+      "label": "TP",
+      "reason": "render_template switched from current_app to app_ctx"
+    },
+    {
+      "index": 12,
+      "commit": "70d04b5a",
+      "caller_name": "register",
+      "changed_callees": [
+        "render_template"
+      ],
+      "label": "TP",
+      "reason": "render_template switched from current_app to app_ctx"
+    },
+    {
+      "index": 13,
+      "commit": "728c5e44",
+      "caller_name": "Flask.do_teardown_request",
+      "changed_callees": [
+        "_CollectErrors",
+        "_CollectErrors.raise_any"
+      ],
+      "label": "TP",
+      "reason": "_CollectErrors dropped sys.version_info < 3.11 branch"
+    },
+    {
+      "index": 14,
+      "commit": "728c5e44",
+      "caller_name": "AppContext.pop",
+      "changed_callees": [
+        "_CollectErrors",
+        "_CollectErrors.raise_any"
+      ],
+      "label": "TP",
+      "reason": "_CollectErrors dropped sys.version_info < 3.11 branch"
+    },
+    {
+      "index": 15,
+      "commit": "728c5e44",
+      "caller_name": "Flask.do_teardown_appcontext",
+      "changed_callees": [
+        "_CollectErrors",
+        "_CollectErrors.raise_any"
+      ],
+      "label": "TP",
+      "reason": "_CollectErrors dropped sys.version_info < 3.11 branch"
+    },
+    {
+      "index": 16,
+      "commit": "7522c4bc",
+      "caller_name": "Blueprint.__init__",
+      "changed_callees": [
+        "ScriptInfo.__init__"
+      ],
+      "label": "FP_false_edge",
+      "reason": "Blueprint.__init__ calls super().__init__, not ScriptInfo.__init__"
+    },
+    {
+      "index": 17,
+      "commit": "7522c4bc",
+      "caller_name": "FlaskCliRunner.__init__",
+      "changed_callees": [
+        "ScriptInfo.__init__"
+      ],
+      "label": "TP",
+      "reason": "FlaskCliRunner.__init__ -> ScriptInfo.__init__ added load_dotenv_defaults"
+    },
+    {
+      "index": 18,
+      "commit": "7522c4bc",
+      "caller_name": "FlaskCliRunner.invoke",
+      "changed_callees": [
+        "ScriptInfo"
+      ],
+      "label": "TP",
+      "reason": "FlaskCliRunner.invoke -> ScriptInfo added load_dotenv_defaults"
+    },
+    {
+      "index": 19,
+      "commit": "7b008869",
+      "caller_name": "Flask.finalize_request",
+      "changed_callees": [
+        "Flask.process_response"
+      ],
+      "label": "TP",
+      "reason": "Flask.process_response switched ctx._session to ctx._get_session()"
+    },
+    {
+      "index": 20,
+      "commit": "7b21d43d",
+      "caller_name": "RequestContext.__init__",
+      "changed_callees": [
+        "Flask.create_url_adapter"
+      ],
+      "label": "TP",
+      "reason": "Flask.create_url_adapter added TRUSTED_HOSTS check"
+    },
+    {
+      "index": 21,
+      "commit": "7b21d43d",
+      "caller_name": "Flask.url_for",
+      "changed_callees": [
+        "Flask.create_url_adapter"
+      ],
+      "label": "TP",
+      "reason": "Flask.create_url_adapter added TRUSTED_HOSTS check"
+    },
+    {
+      "index": 22,
+      "commit": "7b21d43d",
+      "caller_name": "AppContext.__init__",
+      "changed_callees": [
+        "Flask.create_url_adapter"
+      ],
+      "label": "TP",
+      "reason": "Flask.create_url_adapter added TRUSTED_HOSTS check"
+    },
+    {
+      "index": 23,
+      "commit": "99ce7ed0",
+      "caller_name": "create_app",
+      "changed_callees": [
+        "Config.from_prefixed_env"
+      ],
+      "label": "TP",
+      "reason": "create_app calls from_prefixed_env; removeprefix refactor"
+    },
+    {
+      "index": 24,
+      "commit": "99ce7ed0",
+      "caller_name": "App.auto_find_instance_path",
+      "changed_callees": [
+        "find_package"
+      ],
+      "label": "TP",
+      "reason": "App.auto_find_instance_path calls find_package; switched to PurePath.is_relative_to"
+    },
+    {
+      "index": 25,
+      "commit": "a20bcff8",
+      "caller_name": "SecureCookieSessionInterface.save_session",
+      "changed_callees": [
+        "SecureCookieSessionInterface.get_signing_serializer"
+      ],
+      "label": "TP",
+      "reason": "get_signing_serializer added SECRET_KEY_FALLBACKS"
+    },
+    {
+      "index": 26,
+      "commit": "a20bcff8",
+      "caller_name": "SecureCookieSessionInterface.open_session",
+      "changed_callees": [
+        "SecureCookieSessionInterface.get_signing_serializer"
+      ],
+      "label": "TP",
+      "reason": "get_signing_serializer added SECRET_KEY_FALLBACKS"
+    },
+    {
+      "index": 27,
+      "commit": "a411a243",
+      "caller_name": "Flask.app_context",
+      "changed_callees": [
+        "AppContext"
+      ],
+      "label": "TP",
+      "reason": "AppContext added _get_session"
+    },
+    {
+      "index": 28,
+      "commit": "a411a243",
+      "caller_name": "Flask.wsgi_app",
+      "changed_callees": [
+        "AppContext.push"
+      ],
+      "label": "TP",
+      "reason": "AppContext.push updated for context/session"
+    },
+    {
+      "index": 29,
+      "commit": "a411a243",
+      "caller_name": "AppContext.__enter__",
+      "changed_callees": [
+        "AppContext.push"
+      ],
+      "label": "TP",
+      "reason": "AppContext.push updated for context/session"
+    },
+    {
+      "index": 30,
+      "commit": "a5f97423",
+      "caller_name": "FlaskGroup.list_commands",
+      "changed_callees": [
+        "FlaskGroup._load_plugin_commands"
+      ],
+      "label": "TP",
+      "reason": "FlaskGroup._load_plugin_commands dropped importlib_metadata fallback"
+    },
+    {
+      "index": 31,
+      "commit": "a5f97423",
+      "caller_name": "FlaskGroup.get_command",
+      "changed_callees": [
+        "FlaskGroup._load_plugin_commands"
+      ],
+      "label": "TP",
+      "reason": "FlaskGroup._load_plugin_commands dropped importlib_metadata fallback"
+    },
+    {
+      "index": 32,
+      "commit": "a5f97423",
+      "caller_name": "TestRoutes.invoke",
+      "changed_callees": [
+        "FlaskGroup"
+      ],
+      "label": "TP",
+      "reason": "TestRoutes.invoke -> FlaskGroup"
+    },
+    {
+      "index": 33,
+      "commit": "adf36367",
+      "caller_name": "test_trapping_of_all_http_exceptions.fail",
+      "changed_callees": [
+        "abort"
+      ],
+      "label": "TP",
+      "reason": "abort switched to ctx.app.aborter"
+    },
+    {
+      "index": 34,
+      "commit": "adf36367",
+      "caller_name": "Flask.__call__",
+      "changed_callees": [
+        "Flask.wsgi_app"
+      ],
+      "label": "TP",
+      "reason": "Flask.wsgi_app context merge changes"
+    },
+    {
+      "index": 35,
+      "commit": "adf36367",
+      "caller_name": "Flask.app_context",
+      "changed_callees": [
+        "AppContext"
+      ],
+      "label": "TP",
+      "reason": "AppContext context merge changes"
+    },
+    {
+      "index": 36,
+      "commit": "b78b5a21",
+      "caller_name": "FlaskClient._request_from_builder_args",
+      "changed_callees": [
+        "EnvironBuilder"
+      ],
+      "label": "FP_non_behavioral",
+      "reason": "EnvironBuilder assert parenthesization/formatting only"
+    },
+    {
+      "index": 37,
+      "commit": "b78b5a21",
+      "caller_name": "Flask.test_request_context",
+      "changed_callees": [
+        "EnvironBuilder"
+      ],
+      "label": "FP_non_behavioral",
+      "reason": "EnvironBuilder assert parenthesization/formatting only"
+    },
+    {
+      "index": 38,
+      "commit": "b78b5a21",
+      "caller_name": "FlaskGroup.__init__",
+      "changed_callees": [
+        "Flask.__init__"
+      ],
+      "label": "FP_non_behavioral",
+      "reason": "Flask.__init__ assert parenthesization/formatting only"
+    },
+    {
+      "index": 39,
+      "commit": "c34d6e81",
+      "caller_name": "AppContext.__exit__",
+      "changed_callees": [
+        "AppContext.pop"
+      ],
+      "label": "TP",
+      "reason": "AppContext.pop switched to _CollectErrors"
+    },
+    {
+      "index": 40,
+      "commit": "c34d6e81",
+      "caller_name": "Flask.app_context",
+      "changed_callees": [
+        "AppContext"
+      ],
+      "label": "TP",
+      "reason": "AppContext switched to _CollectErrors"
+    },
+    {
+      "index": 41,
+      "commit": "daca74d9",
+      "caller_name": "test_session_dynamic_cookie_name.get",
+      "changed_callees": [
+        "SecureCookieSession.get"
+      ],
+      "label": "TP",
+      "reason": "caller calls flask.session.get(); SecureCookieSession.get was removed"
+    },
+    {
+      "index": 42,
+      "commit": "daca74d9",
+      "caller_name": "Flask.finalize_request",
+      "changed_callees": [
+        "Flask.process_response"
+      ],
+      "label": "TP",
+      "reason": "Flask.process_response switched ctx.session to ctx._session"
+    },
+    {
+      "index": 43,
+      "commit": "daca74d9",
+      "caller_name": "TestGreenletContextCopying.test_greenlet_context_copying_api.index.g",
+      "changed_callees": [
+        "SecureCookieSession.get"
+      ],
+      "label": "TP",
+      "reason": "caller calls flask.session.get(); SecureCookieSession.get was removed"
+    },
+    {
+      "index": 44,
+      "commit": "e7e53807",
+      "caller_name": "SecureCookieSessionInterface.open_session",
+      "changed_callees": [
+        "SecureCookieSessionInterface.get_signing_serializer"
+      ],
+      "label": "TP",
+      "reason": "get_signing_serializer fixed key ordering for itsdangerous"
+    },
+    {
+      "index": 45,
+      "commit": "e7e53807",
+      "caller_name": "Flask",
+      "changed_callees": [
+        "SecureCookieSessionInterface"
+      ],
+      "label": "TP",
+      "reason": "SecureCookieSessionInterface fixed key ordering"
+    },
+    {
+      "index": 46,
+      "commit": "e7e53807",
+      "caller_name": "SecureCookieSessionInterface.save_session",
+      "changed_callees": [
+        "SecureCookieSessionInterface.get_signing_serializer"
+      ],
+      "label": "TP",
+      "reason": "get_signing_serializer fixed key ordering for itsdangerous"
+    },
+    {
+      "index": 47,
+      "commit": "e8b91cd3",
+      "caller_name": "Flask.test_request_context",
+      "changed_callees": [
+        "EnvironBuilder"
+      ],
+      "label": "TP",
+      "reason": "EnvironBuilder changed query-string construction to f-string"
+    },
+    {
+      "index": 48,
+      "commit": "e8b91cd3",
+      "caller_name": "FlaskCliRunner.invoke",
+      "changed_callees": [
+        "ScriptInfo"
+      ],
+      "label": "FP_non_behavioral",
+      "reason": "ScriptInfo only changed local variable type annotation"
+    },
+    {
+      "index": 49,
+      "commit": "e8b91cd3",
+      "caller_name": "FlaskGroup.list_commands",
+      "changed_callees": [
+        "ScriptInfo.load_app"
+      ],
+      "label": "FP_non_behavioral",
+      "reason": "ScriptInfo.load_app only changed local variable type annotation"
+    },
+    {
+      "index": 50,
+      "commit": "f2ef7a55",
+      "caller_name": "after_async",
+      "changed_callees": [
+        "Response"
+      ],
+      "label": "TP",
+      "reason": "Response removed autocorrect_location_header = False"
+    },
+    {
+      "index": 51,
+      "commit": "f2ef7a55",
+      "caller_name": "test_implicit_head.Index.get",
+      "changed_callees": [
+        "Response"
+      ],
+      "label": "TP",
+      "reason": "Response removed autocorrect_location_header = False"
+    },
+    {
+      "index": 52,
+      "commit": "f2ef7a55",
+      "caller_name": "TestStreaming.test_stream_keeps_session.index",
+      "changed_callees": [
+        "Response"
+      ],
+      "label": "TP",
+      "reason": "Response removed autocorrect_location_header = False"
+    }
+  ]
+}

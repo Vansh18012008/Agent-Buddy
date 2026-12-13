@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Replay Flask commit history: verify incremental==full equivalence and collect check flags."""
+"""Replay Flask commit history: verify incremental==full equivalence and collect check flags with callee diffs."""
 
 from __future__ import annotations
 
+import difflib
 import json
 import os
 import subprocess
@@ -37,6 +38,40 @@ def _edge_set(db_path: Path) -> set[tuple[str, str, str | None, str, str]]:
         store.close()
 
 
+def _read_slice(wt: Path, rel_path: str, start_line: int | None, end_line: int | None) -> list[str]:
+    if not rel_path or start_line is None or end_line is None:
+        return []
+    fp = wt / rel_path
+    if not fp.exists():
+        return []
+    lines = fp.read_text(encoding="utf-8", errors="replace").splitlines()
+    return lines[max(0, start_line - 1) : min(len(lines), end_line)]
+
+
+def _snapshot_symbols(store: GraphStore, wt: Path) -> dict[str, dict[str, Any]]:
+    rows = store.conn.execute(
+        "SELECT id, qualified_name, file_path, start_line, end_line, content_hash FROM nodes WHERE kind = 'Symbol'"
+    ).fetchall()
+    snap: dict[str, dict[str, Any]] = {}
+    file_cache: dict[str, list[str]] = {}
+    for r in rows:
+        fp = r["file_path"]
+        if fp not in file_cache:
+            p = wt / fp
+            file_cache[fp] = p.read_text(encoding="utf-8", errors="replace").splitlines() if p.exists() else []
+        lines = file_cache[fp]
+        s = r["start_line"]
+        e = r["end_line"]
+        snippet = lines[max(0, s - 1) : min(len(lines), e)] if (s is not None and e is not None) else []
+        snap[r["id"]] = {
+            "qualified_name": r["qualified_name"],
+            "file_path": fp,
+            "content_hash": r["content_hash"],
+            "lines": snippet,
+        }
+    return snap
+
+
 def replay_flask(repo_root: Path, max_commits: int = 100) -> dict[str, Any]:
     commits_res = subprocess.run(
         ["git", "rev-list", "--first-parent", "--reverse", "HEAD"],
@@ -57,7 +92,9 @@ def replay_flask(repo_root: Path, max_commits: int = 100) -> dict[str, Any]:
         indexer = CodeIndexer()
         equivalence_failures: list[dict[str, Any]] = []
         check_events: list[dict[str, Any]] = []
-        seeded_notes: dict[str, str] = {}  # caller_id -> note_id
+        seeded_notes: dict[str, str] = {}
+        prev_symbols: dict[str, dict[str, Any]] = {}
+        prev_edges_by_caller: dict[str, list[tuple[str, str]]] = {}
 
         for idx, sha in enumerate(commits):
             subprocess.run(["git", "checkout", "--quiet", sha], cwd=wt, check=True)
@@ -74,7 +111,6 @@ def replay_flask(repo_root: Path, max_commits: int = 100) -> dict[str, Any]:
             else:
                 indexer.index(wt, inc_db, full=False)
 
-            # Verify incremental == full edge equivalence on every commit
             full_db = Path(td) / f"full_{idx}.sqlite"
             indexer.index(wt, full_db, full=True)
             inc_edges = _edge_set(inc_db)
@@ -92,9 +128,9 @@ def replay_flask(repo_root: Path, max_commits: int = 100) -> dict[str, Any]:
 
             store = GraphStore(inc_db, repo_id="flask_replay")
             nm = NoteManager(store)
+            cur_symbols = _snapshot_symbols(store, wt)
 
             if idx == 0:
-                # Seed notes on callers in src/flask/ and tests/ that have known call edges
                 caller_rows = store.conn.execute(
                     """
                     SELECT DISTINCT n.id, n.qualified_name
@@ -111,57 +147,72 @@ def replay_flask(repo_root: Path, max_commits: int = 100) -> dict[str, Any]:
                     seeded_notes[r["id"]] = note.id
                 store.commit()
             else:
-                changed_files = subprocess.run(
-                    ["git", "diff", "--name-only", commits[idx - 1], sha],
-                    cwd=wt,
-                    capture_output=True,
-                    text=True,
-                    check=True,
-                ).stdout.splitlines()
-                changed_set = set(changed_files)
-
                 notes = nm.list_notes(include_superseded=True)
                 for n in notes:
                     if n.status == NoteStatus.CHECK:
-                        callees = store.conn.execute(
-                            """
-                            SELECT e.target_id, e.confidence, t.file_path AS callee_file, t.qualified_name AS callee_name
-                            FROM edges e
-                            JOIN nodes t ON t.id = e.target_id
-                            WHERE e.source_id = ? AND e.kind = 'calls' AND e.confidence IN ('exact', 'heuristic')
-                            """,
+                        # Check both pre-commit and post-commit outgoing call edges whose target symbol hash actually changed
+                        seen_callees: set[str] = set()
+                        changed_callees: list[dict[str, Any]] = []
+                        candidate_edges = list(prev_edges_by_caller.get(n.target_id, []))
+                        for er in store.conn.execute(
+                            "SELECT target_id, confidence FROM edges WHERE source_id = ? AND kind = 'calls' AND confidence IN ('exact', 'heuristic') AND target_id IS NOT NULL",
                             (n.target_id,),
-                        ).fetchall()
-                        changed_callees = [
-                            {
-                                "callee_id": c["target_id"],
-                                "callee_name": c["callee_name"],
-                                "callee_file": c["callee_file"],
-                                "confidence": c["confidence"],
-                            }
-                            for c in callees
-                            if c["callee_file"] in changed_set
-                        ]
-                        caller_node = store.conn.execute(
-                            "SELECT file_path, qualified_name FROM nodes WHERE id = ?",
-                            (n.target_id,),
-                        ).fetchone()
+                        ).fetchall():
+                            candidate_edges.append((er["target_id"], er["confidence"]))
+
+                        for tid, conf in candidate_edges:
+                            if tid in seen_callees:
+                                continue
+                            seen_callees.add(tid)
+                            old_info = prev_symbols.get(tid)
+                            new_info = cur_symbols.get(tid)
+                            if old_info is None:
+                                continue
+                            old_h = old_info["content_hash"]
+                            new_h = new_info["content_hash"] if new_info else None
+                            if old_h != new_h:
+                                diff_lines = list(
+                                    difflib.unified_diff(
+                                        old_info["lines"],
+                                        new_info["lines"] if new_info else [],
+                                        fromfile=f"a/{old_info['file_path']}:{old_info['qualified_name']}",
+                                        tofile=f"b/{new_info['file_path'] if new_info else 'DELETED'}",
+                                        lineterm="",
+                                    )
+                                )
+                                changed_callees.append(
+                                    {
+                                        "callee_id": tid,
+                                        "callee_name": old_info["qualified_name"],
+                                        "callee_file": old_info["file_path"],
+                                        "confidence": conf,
+                                        "diff": "\n".join(diff_lines[:80]),
+                                    }
+                                )
+
+                        caller_info = cur_symbols.get(n.target_id) or prev_symbols.get(n.target_id)
                         check_events.append(
                             {
                                 "commit": sha[:8],
                                 "commit_subject": subj,
                                 "caller_id": n.target_id,
-                                "caller_file": caller_node["file_path"] if caller_node else "",
-                                "caller_name": caller_node["qualified_name"] if caller_node else "",
-                                "changed_files": sorted(changed_set),
+                                "caller_file": caller_info["file_path"] if caller_info else "",
+                                "caller_name": caller_info["qualified_name"] if caller_info else "",
+                                "caller_code": "\n".join((caller_info["lines"] if caller_info else [])[:50]),
                                 "changed_callees": changed_callees,
                             }
                         )
-                        # Refresh note so subsequent commits can trigger new check events
                         nm.refresh_note(n.id)
                     elif n.status == NoteStatus.STALE:
                         nm.refresh_note(n.id)
                 store.commit()
+
+            prev_symbols = cur_symbols
+            prev_edges_by_caller = {}
+            for er in store.conn.execute(
+                "SELECT source_id, target_id, confidence FROM edges WHERE kind = 'calls' AND confidence IN ('exact', 'heuristic') AND target_id IS NOT NULL"
+            ).fetchall():
+                prev_edges_by_caller.setdefault(er["source_id"], []).append((er["target_id"], er["confidence"]))
             store.close()
 
     res = {
@@ -172,6 +223,7 @@ def replay_flask(repo_root: Path, max_commits: int = 100) -> dict[str, Any]:
         "equivalence_passed": len(equivalence_failures) == 0,
         "initial_caller_notes_seeded": len(seeded_notes),
         "total_check_events": len(check_events),
+        "commits_with_check": len({e["commit"] for e in check_events}),
         "check_events": check_events,
     }
     out_path = Path(__file__).resolve().parent / "flask_replay.json"
@@ -181,9 +233,9 @@ def replay_flask(repo_root: Path, max_commits: int = 100) -> dict[str, Any]:
             {
                 "commits_replayed": res["commits_replayed"],
                 "equivalence_passed": res["equivalence_passed"],
-                "equivalence_failures": res["equivalence_failures"],
                 "initial_caller_notes_seeded": res["initial_caller_notes_seeded"],
                 "total_check_events": res["total_check_events"],
+                "commits_with_check": res["commits_with_check"],
             },
             indent=2,
         )

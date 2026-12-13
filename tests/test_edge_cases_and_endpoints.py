@@ -345,3 +345,79 @@ def test_decision_move_recovery_and_schema_downgrade_guard(tmp_path: Path) -> No
     raw.close()
     with pytest.raises(RuntimeError, match="newer than supported"):
         GraphStore(db, repo_id="test")
+
+
+def test_normalized_ast_hashing_v3_migration_and_builtin_exclusion(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    py_file = repo / "mod.py"
+    py_file.write_text(
+        "class FileBox:\n    def open(self):\n        return 1\n\n"
+        "def compute(x: int) -> int:\n"
+        '    """Initial docstring."""\n'
+        "    # comment 1\n"
+        "    return x + 1\n\n"
+        "def caller():\n    return open('x')\n",
+        encoding="utf-8",
+    )
+    ts_file = repo / "app.ts"
+    ts_file.write_text(
+        "export function greet(name: string): string {\n  // c1\n  return `hi ${name}`;\n}\n",
+        encoding="utf-8",
+    )
+    db = tmp_path / "g.sqlite"
+    indexer = CodeIndexer()
+    indexer.index(repo, db, full=True)
+
+    store = GraphStore(db, repo_id="test")
+    note = NoteManager(store).save_note("sym:mod.py:compute", "Adds 1")
+    ts_hash_before = store.conn.execute(
+        "SELECT content_hash FROM nodes WHERE id = 'sym:app.ts:greet'"
+    ).fetchone()["content_hash"]
+    # Builtin open() must NOT fall back to FileBox.open in step 5
+    open_edge = store.conn.execute(
+        "SELECT target_id, confidence FROM edges WHERE source_id = 'sym:mod.py:caller' AND target_raw = 'open'"
+    ).fetchone()
+    assert open_edge is not None and open_edge["target_id"] is None and open_edge["confidence"] == "unknown"
+    store.close()
+
+    # Edit only comments, whitespace, and docstring in Python & comments/whitespace in TS
+    py_file.write_text(
+        "class FileBox:\n    def open(self):\n        return 1\n\n"
+        "def compute(x: int) -> int:\n"
+        '    """Updated docstring with extra details."""\n\n'
+        "    # different comment\n"
+        "    return   x + 1\n\n"
+        "def caller():\n    return open('x')\n",
+        encoding="utf-8",
+    )
+    ts_file.write_text(
+        "export function greet(name: string): string {\n  /* block comment */\n  return   `hi ${name}`;\n}\n",
+        encoding="utf-8",
+    )
+    indexer.index(repo, db, full=False)
+
+    store = GraphStore(db, repo_id="test")
+    refreshed_note = NoteManager(store).list_notes(target_id="sym:mod.py:compute")[0]
+    assert refreshed_note.id == note.id and refreshed_note.status.value == "fresh"
+    ts_hash_after = store.conn.execute(
+        "SELECT content_hash FROM nodes WHERE id = 'sym:app.ts:greet'"
+    ).fetchone()["content_hash"]
+    assert ts_hash_after == ts_hash_before
+    store.close()
+
+    # Simulate v2 -> v3 migration: set old raw hash on node & note and schema_version=2
+    import sqlite3
+    raw = sqlite3.connect(str(db))
+    raw.execute("UPDATE metadata SET value = '2' WHERE key = 'schema_version'")
+    raw.execute("UPDATE nodes SET content_hash = 'old_raw_hash' WHERE id = 'sym:mod.py:compute'")
+    raw.execute("UPDATE notes SET target_hash = 'old_raw_hash' WHERE id = ?", (note.id,))
+    raw.commit()
+    raw.close()
+
+    indexer.index(repo, db, full=False)
+    store = GraphStore(db, repo_id="test")
+    migrated_note = NoteManager(store).list_notes(target_id="sym:mod.py:compute")[0]
+    assert migrated_note.status.value == "fresh"
+    assert store.get_metadata().get("v3_rehash_pending") == "0"
+    store.close()

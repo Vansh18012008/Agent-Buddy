@@ -45,6 +45,75 @@ DEFAULT_EXCLUDE_DIRS: frozenset[str] = frozenset(
     }
 )
 
+_COMMON_BUILTIN_OR_METHOD_NAMES: frozenset[str] = frozenset(
+    {
+        "open",
+        "get",
+        "set",
+        "items",
+        "keys",
+        "values",
+        "update",
+        "close",
+        "read",
+        "write",
+        "copy",
+        "clear",
+        "pop",
+        "append",
+        "extend",
+        "format",
+        "join",
+        "split",
+        "strip",
+        "replace",
+        "find",
+        "index",
+        "count",
+        "sort",
+        "reverse",
+        "send",
+        "run",
+        "start",
+        "stop",
+        "load",
+        "dump",
+        "loads",
+        "dumps",
+        "next",
+        "iter",
+        "len",
+        "str",
+        "int",
+        "list",
+        "dict",
+        "tuple",
+        "bool",
+        "type",
+        "print",
+        "super",
+        "isinstance",
+        "issubclass",
+        "hasattr",
+        "getattr",
+        "setattr",
+        "delattr",
+        "map",
+        "filter",
+        "reduce",
+        "zip",
+        "enumerate",
+        "any",
+        "all",
+        "min",
+        "max",
+        "sum",
+        "sorted",
+        "reversed",
+        "range",
+    }
+)
+
 
 @dataclass(frozen=True)
 class IndexReport:
@@ -105,6 +174,21 @@ class CodeIndexer:
         store = GraphStore(db_path=db_path, repo_id=rid)
         try:
             existing_stats = {} if full else store.get_file_stats()
+            v3_row = store.conn.execute(
+                "SELECT value FROM metadata WHERE key = 'v3_rehash_pending'"
+            ).fetchone()
+            v3_rehash_pending = bool(v3_row is not None and v3_row["value"] == "1")
+            v3_rehash_files: set[str] = set()
+            if v3_rehash_pending and not full:
+                for r in store.conn.execute(
+                    """
+                    SELECT DISTINCT nd.file_path
+                    FROM nodes nd
+                    WHERE nd.id IN (SELECT target_id FROM notes UNION SELECT target_id FROM decisions)
+                    """
+                ).fetchall():
+                    v3_rehash_files.add(r["file_path"])
+
             source_files = self._iter_source_files(repo_root)
             seen_paths = {rel for rel, _, _ in source_files}
             deleted_paths = sorted(set(existing_stats.keys()) - seen_paths)
@@ -117,7 +201,7 @@ class CodeIndexer:
                     st = full_path.stat()
                 except OSError:
                     continue
-                prev = existing_stats.get(rel_path)
+                prev = None if rel_path in v3_rehash_files else existing_stats.get(rel_path)
                 if not full and prev is not None and prev[1] == st.st_mtime_ns and prev[2] == st.st_size and st.st_mtime_ns != 0:
                     skipped_count += 1
                     continue
@@ -259,6 +343,21 @@ class CodeIndexer:
                 if nid not in new_node_hashes or new_node_hashes[nid] != old_h
             }
             extra_callers: set[str] = set()
+            if v3_rehash_pending:
+                for nid, new_h in new_node_hashes.items():
+                    old_h = old_node_hashes.get(nid)
+                    if old_h and new_h and old_h != new_h:
+                        store.conn.execute(
+                            "UPDATE notes SET target_hash = ? WHERE target_id = ? AND target_hash = ?",
+                            (new_h, nid, old_h),
+                        )
+                        store.conn.execute(
+                            "UPDATE decisions SET target_hash = ? WHERE target_id = ? AND target_hash = ?",
+                            (new_h, nid, old_h),
+                        )
+                store.conn.execute(
+                    "INSERT OR REPLACE INTO metadata(key, value) VALUES ('v3_rehash_pending', '0')"
+                )
             for cid in extra_changed:
                 extra_callers.update(old_callers_by_target.get(cid, ()))
             NoteManager(store).reconcile_freshness(
@@ -522,7 +621,8 @@ class CodeIndexer:
         has_receiver = "." in callee
 
         # 3. Bare call in same file: exact only when unambiguous in the file
-        if not has_receiver:
+        # (Skip method-only matches for common builtins like open() when no top-level def exists)
+        if not has_receiver and callee not in _COMMON_BUILTIN_OR_METHOD_NAMES:
             local_hits = local_names.get(callee, [])
             if len(local_hits) == 1:
                 return local_hits[0], Confidence.EXACT
@@ -537,7 +637,9 @@ class CodeIndexer:
                 conf = Confidence.HEURISTIC if (has_receiver or len(hits) > 1) else Confidence.EXACT
                 return hits[0], conf
 
-        # 5. Unique global name match -> heuristic
+        # 5. Unique global name match -> heuristic (skip common builtins/methods)
+        if short_name in _COMMON_BUILTIN_OR_METHOD_NAMES:
+            return None, Confidence.UNKNOWN
         candidates = symbols_by_name.get(short_name, [])
         if len(candidates) == 1:
             return candidates[0][0], Confidence.HEURISTIC

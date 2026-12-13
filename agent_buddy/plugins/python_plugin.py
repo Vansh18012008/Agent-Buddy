@@ -40,6 +40,43 @@ def _node_text(node: tree_sitter.Node, source: bytes) -> str:
     return source[node.start_byte : node.end_byte].decode("utf-8", errors="replace")
 
 
+def _normalized_ast_hash(
+    node: tree_sitter.Node,
+    source: bytes,
+    *,
+    skip_docstring: bool = False,
+) -> str:
+    """Hash concatenated leaf-token bytes, skipping comments and optional leading docstring."""
+    doc_range: tuple[int, int] | None = None
+    if skip_docstring:
+        body = node.child_by_field_name("body")
+        if body is not None and body.named_child_count > 0:
+            first_stmt = body.named_children[0]
+            if (
+                first_stmt.type == "expression_statement"
+                and first_stmt.named_child_count == 1
+                and first_stmt.named_children[0].type == "string"
+            ):
+                doc_range = (first_stmt.start_byte, first_stmt.end_byte)
+
+    tokens: list[bytes] = []
+    stack = [node]
+    while stack:
+        cur = stack.pop()
+        if cur.type == "comment":
+            continue
+        if doc_range is not None and cur.start_byte >= doc_range[0] and cur.end_byte <= doc_range[1]:
+            continue
+        if cur.child_count == 0:
+            tok = source[cur.start_byte : cur.end_byte].strip()
+            if tok:
+                tokens.append(tok)
+        else:
+            for ch in reversed(cur.children):
+                stack.append(ch)
+    return sha256_bytes(b" ".join(tokens))
+
+
 def _extract_signature(node: tree_sitter.Node, source: bytes) -> str:
     body = node.child_by_field_name("body")
     end_byte = body.start_byte if body is not None else node.end_byte
@@ -121,7 +158,7 @@ class PythonPlugin(LanguagePlugin):
                         signature=_extract_signature(target, source),
                         start_line=start_line,
                         end_line=end_line,
-                        content_hash=sha256_bytes(source[target.start_byte : target.end_byte]),
+                        content_hash=_normalized_ast_hash(target, source, skip_docstring=True),
                         parent_node_id=current_owner_id,
                     )
                 )
@@ -149,7 +186,7 @@ class PythonPlugin(LanguagePlugin):
                 end_line = target.end_point[0] + 1
                 is_method = bool(parent_kinds and parent_kinds[-1] == SymbolKind.CLASS)
                 kind = SymbolKind.METHOD if is_method else SymbolKind.FUNCTION
-                fn_hash = sha256_bytes(source[target.start_byte : target.end_byte])
+                fn_hash = _normalized_ast_hash(target, source, skip_docstring=True)
 
                 is_test_fn = is_test_file and name.startswith("test_")
                 if is_test_fn:

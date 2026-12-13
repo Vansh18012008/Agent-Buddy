@@ -20,7 +20,7 @@ from agent_buddy.models import (
     file_node_id,
 )
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS metadata (
@@ -175,6 +175,10 @@ class GraphStore:
         if row is not None and int(row["value"]) > SCHEMA_VERSION:
             raise RuntimeError(
                 f"Database schema_version {row['value']} is newer than supported {SCHEMA_VERSION}"
+            )
+        if row is not None and int(row["value"]) < 3:
+            cur.execute(
+                "INSERT OR REPLACE INTO metadata(key, value) VALUES ('v3_rehash_pending', '1')"
             )
         cur.execute(
             "INSERT OR REPLACE INTO metadata(key, value) VALUES ('schema_version', ?)",

@@ -1,0 +1,924 @@
+[
+  {
+    "commit": "10bdf61a",
+    "commit_subject": "setting `SERVER_NAME` does not restrict routing for both `subdomain_matching` and `host_matching` (#5634)",
+    "caller_id": "sym:src/flask/ctx.py:RequestContext.__init__",
+    "caller_file": "src/flask/ctx.py",
+    "caller_name": "RequestContext.__init__",
+    "caller_code": "    def __init__(\n        self,\n        app: Flask,\n        environ: WSGIEnvironment,\n        request: Request | None = None,\n        session: SessionMixin | None = None,\n    ) -> None:\n        self.app = app\n        if request is None:\n            request = app.request_class(environ)\n            request.json_module = app.json\n        self.request: Request = request\n        self.url_adapter = None\n        try:\n            self.url_adapter = app.create_url_adapter(self.request)\n        except HTTPException as e:\n            self.request.routing_exception = e\n        self.flashes: list[tuple[str, str]] | None = None\n        self.session: SessionMixin | None = session\n        # Functions that should be executed after the request on the response\n        # object.  These will be called before the regular \"after_request\"\n        # functions.\n        self._after_request_functions: list[ft.AfterRequestCallable[t.Any]] = []\n\n        self._cv_tokens: list[\n            tuple[contextvars.Token[RequestContext], AppContext | None]\n        ] = []",
+    "changed_callees": [
+      {
+        "callee_id": "sym:src/flask/app.py:Flask.create_url_adapter",
+        "callee_name": "Flask.create_url_adapter",
+        "callee_file": "src/flask/app.py",
+        "confidence": "heuristic",
+        "diff": "--- a/src/flask/app.py:Flask.create_url_adapter\n+++ b/src/flask/app.py\n@@ -3,32 +3,40 @@\n         is created at a point where the request context is not yet set\n         up so the request is passed explicitly.\n \n-        .. versionadded:: 0.6\n-\n-        .. versionchanged:: 0.9\n-           This can now also be called without a request object when the\n-           URL adapter is created for the application context.\n+        .. versionchanged:: 3.1\n+            If :data:`SERVER_NAME` is set, it does not restrict requests to\n+            only that domain, for both ``subdomain_matching`` and\n+            ``host_matching``.\n \n         .. versionchanged:: 1.0\n             :data:`SERVER_NAME` no longer implicitly enables subdomain\n             matching. Use :attr:`subdomain_matching` instead.\n+\n+        .. versionchanged:: 0.9\n+           This can be called outside a request when the URL adapter is created\n+           for an application context.\n+\n+        .. versionadded:: 0.6\n         \"\"\"\n         if request is not None:\n-            # If subdomain matching is disabled (the default), use the\n-            # default subdomain in all cases. This should be the default\n-            # in Werkzeug but it currently does not have that feature.\n-            if not self.subdomain_matching:\n-                subdomain = self.url_map.default_subdomain or None\n-            else:\n-                subdomain = None\n+            subdomain = None\n+            server_name = self.config[\"SERVER_NAME\"]\n+\n+            if self.url_map.host_matching:\n+                # Don't pass SERVER_NAME, otherwise it's used and the actual\n+                # host is ignored, which breaks host matching.\n+                server_name = None\n+            elif not self.subdomain_matching:\n+                # Werkzeug doesn't implement subdomain matching yet. Until then,\n+                # disable it by forcing the current subdomain to the default, or\n+                # the empty string.\n+                subdomain = self.url_map.default_subdomain or \"\"\n \n             return self.url_map.bind_to_environ(\n-                request.environ,\n-                server_name=self.config[\"SERVER_NAME\"],\n-                subdomain=subdomain,\n+                request.environ, server_name=server_name, subdomain=subdomain\n             )\n-        # We need at the very least the server name to be set for this\n-        # to work.\n+\n+        # Need at least SERVER_NAME to match/build outside a request.\n         if self.config[\"SERVER_NAME\"] is not None:\n             return self.url_map.bind(\n                 self.config[\"SERVER_NAME\"],"
+      }
+    ]
+  },
+  {
+    "commit": "10bdf61a",
+    "commit_subject": "setting `SERVER_NAME` does not restrict routing for both `subdomain_matching` and `host_matching` (#5634)",
+    "caller_id": "sym:src/flask/app.py:Flask.url_for",
+    "caller_file": "src/flask/app.py",
+    "caller_name": "Flask.url_for",
+    "caller_code": "    def url_for(\n        self,\n        /,\n        endpoint: str,\n        *,\n        _anchor: str | None = None,\n        _method: str | None = None,\n        _scheme: str | None = None,\n        _external: bool | None = None,\n        **values: t.Any,\n    ) -> str:\n        \"\"\"Generate a URL to the given endpoint with the given values.\n\n        This is called by :func:`flask.url_for`, and can be called\n        directly as well.\n\n        An *endpoint* is the name of a URL rule, usually added with\n        :meth:`@app.route() <route>`, and usually the same name as the\n        view function. A route defined in a :class:`~flask.Blueprint`\n        will prepend the blueprint's name separated by a ``.`` to the\n        endpoint.\n\n        In some cases, such as email messages, you want URLs to include\n        the scheme and domain, like ``https://example.com/hello``. When\n        not in an active request, URLs will be external by default, but\n        this requires setting :data:`SERVER_NAME` so Flask knows what\n        domain to use. :data:`APPLICATION_ROOT` and\n        :data:`PREFERRED_URL_SCHEME` should also be configured as\n        needed. This config is only used when not in an active request.\n\n        Functions can be decorated with :meth:`url_defaults` to modify\n        keyword arguments before the URL is built.\n\n        If building fails for some reason, such as an unknown endpoint\n        or incorrect values, the app's :meth:`handle_url_build_error`\n        method is called. If that returns a string, that is returned,\n        otherwise a :exc:`~werkzeug.routing.BuildError` is raised.\n\n        :param endpoint: The endpoint name associated with the URL to\n            generate. If this starts with a ``.``, the current blueprint\n            name (if any) will be used.\n        :param _anchor: If given, append this as ``#anchor`` to the URL.\n        :param _method: If given, generate the URL associated with this\n            method for the endpoint.\n        :param _scheme: If given, the URL will have this scheme if it\n            is external.\n        :param _external: If given, prefer the URL to be internal\n            (False) or require it to be external (True). External URLs\n            include the scheme and domain. When not in an active\n            request, URLs are external by default.",
+    "changed_callees": [
+      {
+        "callee_id": "sym:src/flask/app.py:Flask.create_url_adapter",
+        "callee_name": "Flask.create_url_adapter",
+        "callee_file": "src/flask/app.py",
+        "confidence": "exact",
+        "diff": "--- a/src/flask/app.py:Flask.create_url_adapter\n+++ b/src/flask/app.py\n@@ -3,32 +3,40 @@\n         is created at a point where the request context is not yet set\n         up so the request is passed explicitly.\n \n-        .. versionadded:: 0.6\n-\n-        .. versionchanged:: 0.9\n-           This can now also be called without a request object when the\n-           URL adapter is created for the application context.\n+        .. versionchanged:: 3.1\n+            If :data:`SERVER_NAME` is set, it does not restrict requests to\n+            only that domain, for both ``subdomain_matching`` and\n+            ``host_matching``.\n \n         .. versionchanged:: 1.0\n             :data:`SERVER_NAME` no longer implicitly enables subdomain\n             matching. Use :attr:`subdomain_matching` instead.\n+\n+        .. versionchanged:: 0.9\n+           This can be called outside a request when the URL adapter is created\n+           for an application context.\n+\n+        .. versionadded:: 0.6\n         \"\"\"\n         if request is not None:\n-            # If subdomain matching is disabled (the default), use the\n-            # default subdomain in all cases. This should be the default\n-            # in Werkzeug but it currently does not have that feature.\n-            if not self.subdomain_matching:\n-                subdomain = self.url_map.default_subdomain or None\n-            else:\n-                subdomain = None\n+            subdomain = None\n+            server_name = self.config[\"SERVER_NAME\"]\n+\n+            if self.url_map.host_matching:\n+                # Don't pass SERVER_NAME, otherwise it's used and the actual\n+                # host is ignored, which breaks host matching.\n+                server_name = None\n+            elif not self.subdomain_matching:\n+                # Werkzeug doesn't implement subdomain matching yet. Until then,\n+                # disable it by forcing the current subdomain to the default, or\n+                # the empty string.\n+                subdomain = self.url_map.default_subdomain or \"\"\n \n             return self.url_map.bind_to_environ(\n-                request.environ,\n-                server_name=self.config[\"SERVER_NAME\"],\n-                subdomain=subdomain,\n+                request.environ, server_name=server_name, subdomain=subdomain\n             )\n-        # We need at the very least the server name to be set for this\n-        # to work.\n+\n+        # Need at least SERVER_NAME to match/build outside a request.\n         if self.config[\"SERVER_NAME\"] is not None:\n             return self.url_map.bind(\n                 self.config[\"SERVER_NAME\"],"
+      }
+    ]
+  },
+  {
+    "commit": "10bdf61a",
+    "commit_subject": "setting `SERVER_NAME` does not restrict routing for both `subdomain_matching` and `host_matching` (#5634)",
+    "caller_id": "sym:src/flask/ctx.py:AppContext.__init__",
+    "caller_file": "src/flask/ctx.py",
+    "caller_name": "AppContext.__init__",
+    "caller_code": "    def __init__(self, app: Flask) -> None:\n        self.app = app\n        self.url_adapter = app.create_url_adapter(None)\n        self.g: _AppCtxGlobals = app.app_ctx_globals_class()\n        self._cv_tokens: list[contextvars.Token[AppContext]] = []",
+    "changed_callees": [
+      {
+        "callee_id": "sym:src/flask/app.py:Flask.create_url_adapter",
+        "callee_name": "Flask.create_url_adapter",
+        "callee_file": "src/flask/app.py",
+        "confidence": "heuristic",
+        "diff": "--- a/src/flask/app.py:Flask.create_url_adapter\n+++ b/src/flask/app.py\n@@ -3,32 +3,40 @@\n         is created at a point where the request context is not yet set\n         up so the request is passed explicitly.\n \n-        .. versionadded:: 0.6\n-\n-        .. versionchanged:: 0.9\n-           This can now also be called without a request object when the\n-           URL adapter is created for the application context.\n+        .. versionchanged:: 3.1\n+            If :data:`SERVER_NAME` is set, it does not restrict requests to\n+            only that domain, for both ``subdomain_matching`` and\n+            ``host_matching``.\n \n         .. versionchanged:: 1.0\n             :data:`SERVER_NAME` no longer implicitly enables subdomain\n             matching. Use :attr:`subdomain_matching` instead.\n+\n+        .. versionchanged:: 0.9\n+           This can be called outside a request when the URL adapter is created\n+           for an application context.\n+\n+        .. versionadded:: 0.6\n         \"\"\"\n         if request is not None:\n-            # If subdomain matching is disabled (the default), use the\n-            # default subdomain in all cases. This should be the default\n-            # in Werkzeug but it currently does not have that feature.\n-            if not self.subdomain_matching:\n-                subdomain = self.url_map.default_subdomain or None\n-            else:\n-                subdomain = None\n+            subdomain = None\n+            server_name = self.config[\"SERVER_NAME\"]\n+\n+            if self.url_map.host_matching:\n+                # Don't pass SERVER_NAME, otherwise it's used and the actual\n+                # host is ignored, which breaks host matching.\n+                server_name = None\n+            elif not self.subdomain_matching:\n+                # Werkzeug doesn't implement subdomain matching yet. Until then,\n+                # disable it by forcing the current subdomain to the default, or\n+                # the empty string.\n+                subdomain = self.url_map.default_subdomain or \"\"\n \n             return self.url_map.bind_to_environ(\n-                request.environ,\n-                server_name=self.config[\"SERVER_NAME\"],\n-                subdomain=subdomain,\n+                request.environ, server_name=server_name, subdomain=subdomain\n             )\n-        # We need at the very least the server name to be set for this\n-        # to work.\n+\n+        # Need at least SERVER_NAME to match/build outside a request.\n         if self.config[\"SERVER_NAME\"] is not None:\n             return self.url_map.bind(\n                 self.config[\"SERVER_NAME\"],"
+      }
+    ]
+  },
+  {
+    "commit": "33012325",
+    "commit_subject": "Merge branch 'stable'",
+    "caller_id": "sym:src/flask/helpers.py:stream_with_context.decorator",
+    "caller_file": "src/flask/helpers.py",
+    "caller_name": "stream_with_context.decorator",
+    "caller_code": "        def decorator(*args: t.Any, **kwargs: t.Any) -> t.Any:\n            gen = generator_or_function(*args, **kwargs)  # type: ignore[operator]\n            return stream_with_context(gen)",
+    "changed_callees": [
+      {
+        "callee_id": "sym:src/flask/helpers.py:stream_with_context#3",
+        "callee_name": "stream_with_context",
+        "callee_file": "src/flask/helpers.py",
+        "confidence": "exact",
+        "diff": "--- a/src/flask/helpers.py:stream_with_context\n+++ b/src/flask/helpers.py\n@@ -1,35 +1,40 @@\n def stream_with_context(\n     generator_or_function: t.Iterator[t.AnyStr] | t.Callable[..., t.Iterator[t.AnyStr]],\n ) -> t.Iterator[t.AnyStr] | t.Callable[[t.Iterator[t.AnyStr]], t.Iterator[t.AnyStr]]:\n-    \"\"\"Request contexts disappear when the response is started on the server.\n-    This is done for efficiency reasons and to make it less likely to encounter\n-    memory leaks with badly written WSGI middlewares.  The downside is that if\n-    you are using streamed responses, the generator cannot access request bound\n-    information any more.\n+    \"\"\"Wrap a response generator function so that it runs inside the current\n+    request context. This keeps :data:`request`, :data:`session`, and :data:`g`\n+    available, even though at the point the generator runs the request context\n+    will typically have ended.\n \n-    This function however can help you keep the context around for longer::\n+    Use it as a decorator on a generator function:\n+\n+    .. code-block:: python\n \n         from flask import stream_with_context, request, Response\n \n-        @app.route('/stream')\n+        @app.get(\"/stream\")\n         def streamed_response():\n             @stream_with_context\n             def generate():\n-                yield 'Hello '\n-                yield request.args['name']\n-                yield '!'\n+                yield \"Hello \"\n+                yield request.args[\"name\"]\n+                yield \"!\"\n+\n             return Response(generate())\n \n-    Alternatively it can also be used around a specific generator::\n+    Or use it as a wrapper around a created generator:\n+\n+    .. code-block:: python\n \n         from flask import stream_with_context, request, Response\n \n-        @app.route('/stream')\n+        @app.get(\"/stream\")\n         def streamed_response():\n             def generate():\n-                yield 'Hello '\n-                yield request.args['name']\n-                yield '!'\n+                yield \"Hello \"\n+                yield request.args[\"name\"]\n+                yield \"!\"\n+\n             return Response(stream_with_context(generate()))\n \n     .. versionadded:: 0.9\n@@ -44,32 +49,33 @@\n \n         return update_wrapper(decorator, generator_or_function)  # type: ignore[arg-type]\n \n-    def generator() -> t.Iterator[t.AnyStr | None]:\n-        ctx = _cv_request.get(None)\n-        if ctx is None:\n+    def generator() -> t.Iterator[t.AnyStr]:\n+        if (req_ctx := _cv_request.get(None)) is None:\n             raise RuntimeError(\n                 \"'stream_with_context' can only be used when a request\"\n                 \" context is active, such as in a view function.\"\n             )\n-        with ctx:\n-            # Dummy sentinel.  Has to be inside the context block or we're\n-            # not actually keeping the context around.\n-            yield None\n \n-            # The try/finally is here so that if someone passes a WSGI level\n-            # iterator in we're still running the cleanup logic.  Generators\n-            # don't need that because they are closed on their destruction\n-            # automatically."
+      }
+    ]
+  },
+  {
+    "commit": "33012325",
+    "commit_subject": "Merge branch 'stable'",
+    "caller_id": "sym:src/flask/app.py:Flask.open_instance_resource",
+    "caller_file": "src/flask/app.py",
+    "caller_name": "Flask.open_instance_resource",
+    "caller_code": "    def open_instance_resource(\n        self, resource: str, mode: str = \"rb\", encoding: str | None = \"utf-8\"\n    ) -> t.IO[t.AnyStr]:\n        \"\"\"Open a resource file relative to the application's instance folder\n        :attr:`instance_path`. Unlike :meth:`open_resource`, files in the\n        instance folder can be opened for writing.\n\n        :param resource: Path to the resource relative to :attr:`instance_path`.\n        :param mode: Open the file in this mode.\n        :param encoding: Open the file with this encoding when opening in text\n            mode. This is ignored when opening in binary mode.\n\n        .. versionchanged:: 3.1\n            Added the ``encoding`` parameter.\n        \"\"\"\n        path = os.path.join(self.instance_path, resource)\n\n        if \"b\" in mode:\n            return open(path, mode)\n\n        return open(path, mode, encoding=encoding)",
+    "changed_callees": [
+      {
+        "callee_id": "sym:src/flask/testing.py:FlaskClient.open",
+        "callee_name": "FlaskClient.open",
+        "callee_file": "src/flask/testing.py",
+        "confidence": "exact",
+        "diff": "--- a/src/flask/testing.py:FlaskClient.open\n+++ b/src/flask/testing.py\n@@ -37,8 +37,8 @@\n         response.json_module = self.application.json  # type: ignore[assignment]\n \n         # Re-push contexts that were preserved during the request.\n-        while self._new_contexts:\n-            cm = self._new_contexts.pop()\n+        for cm in self._new_contexts:\n             self._context_stack.enter_context(cm)\n \n+        self._new_contexts.clear()\n         return response"
+      }
+    ]
+  },
+  {
+    "commit": "33012325",
+    "commit_subject": "Merge branch 'stable'",
+    "caller_id": "sym:src/flask/app.py:Flask.open_resource",
+    "caller_file": "src/flask/app.py",
+    "caller_name": "Flask.open_resource",
+    "caller_code": "    def open_resource(\n        self, resource: str, mode: str = \"rb\", encoding: str | None = None\n    ) -> t.IO[t.AnyStr]:\n        \"\"\"Open a resource file relative to :attr:`root_path` for reading.\n\n        For example, if the file ``schema.sql`` is next to the file\n        ``app.py`` where the ``Flask`` app is defined, it can be opened\n        with:\n\n        .. code-block:: python\n\n            with app.open_resource(\"schema.sql\") as f:\n                conn.executescript(f.read())\n\n        :param resource: Path to the resource relative to :attr:`root_path`.\n        :param mode: Open the file in this mode. Only reading is supported,\n            valid values are ``\"r\"`` (or ``\"rt\"``) and ``\"rb\"``.\n        :param encoding: Open the file with this encoding when opening in text\n            mode. This is ignored when opening in binary mode.\n\n        .. versionchanged:: 3.1\n            Added the ``encoding`` parameter.\n        \"\"\"\n        if mode not in {\"r\", \"rt\", \"rb\"}:\n            raise ValueError(\"Resources can only be opened for reading.\")\n\n        path = os.path.join(self.root_path, resource)\n\n        if mode == \"rb\":\n            return open(path, mode)  # pyright: ignore\n\n        return open(path, mode, encoding=encoding)",
+    "changed_callees": [
+      {
+        "callee_id": "sym:src/flask/testing.py:FlaskClient.open",
+        "callee_name": "FlaskClient.open",
+        "callee_file": "src/flask/testing.py",
+        "confidence": "exact",
+        "diff": "--- a/src/flask/testing.py:FlaskClient.open\n+++ b/src/flask/testing.py\n@@ -37,8 +37,8 @@\n         response.json_module = self.application.json  # type: ignore[assignment]\n \n         # Re-push contexts that were preserved during the request.\n-        while self._new_contexts:\n-            cm = self._new_contexts.pop()\n+        for cm in self._new_contexts:\n             self._context_stack.enter_context(cm)\n \n+        self._new_contexts.clear()\n         return response"
+      }
+    ]
+  },
+  {
+    "commit": "4b8bde97",
+    "commit_subject": "deprecate `should_ignore_error` (#5899)",
+    "caller_id": "sym:src/flask/app.py:Flask.__call__",
+    "caller_file": "src/flask/app.py",
+    "caller_name": "Flask.__call__",
+    "caller_code": "    def __call__(\n        self, environ: WSGIEnvironment, start_response: StartResponse\n    ) -> cabc.Iterable[bytes]:\n        \"\"\"The WSGI server calls the Flask application object as the\n        WSGI application. This calls :meth:`wsgi_app`, which can be\n        wrapped to apply middleware.\n        \"\"\"\n        return self.wsgi_app(environ, start_response)",
+    "changed_callees": [
+      {
+        "callee_id": "sym:src/flask/app.py:Flask.wsgi_app",
+        "callee_name": "Flask.wsgi_app",
+        "callee_file": "src/flask/app.py",
+        "confidence": "exact",
+        "diff": "--- a/src/flask/app.py:Flask.wsgi_app\n+++ b/src/flask/app.py\n@@ -41,7 +41,11 @@\n             if \"werkzeug.debug.preserve_context\" in environ:\n                 environ[\"werkzeug.debug.preserve_context\"](ctx)\n \n-            if error is not None and self.should_ignore_error(error):\n+            if (\n+                error is not None\n+                and self.should_ignore_error is not None\n+                and self.should_ignore_error(error)\n+            ):\n                 error = None\n \n             ctx.pop(error)"
+      }
+    ]
+  },
+  {
+    "commit": "4e6384da",
+    "commit_subject": "Merge branch '3.0.x'",
+    "caller_id": "sym:src/flask/helpers.py:stream_with_context.decorator",
+    "caller_file": "src/flask/helpers.py",
+    "caller_name": "stream_with_context.decorator",
+    "caller_code": "        def decorator(*args: t.Any, **kwargs: t.Any) -> t.Any:\n            gen = generator_or_function(*args, **kwargs)  # type: ignore[operator]\n            return stream_with_context(gen)",
+    "changed_callees": [
+      {
+        "callee_id": "sym:src/flask/helpers.py:stream_with_context",
+        "callee_name": "stream_with_context",
+        "callee_file": "src/flask/helpers.py",
+        "confidence": "exact",
+        "diff": "--- a/src/flask/helpers.py:stream_with_context\n+++ b/src/flask/helpers.py\n@@ -1,75 +1,3 @@\n def stream_with_context(\n-    generator_or_function: t.Iterator[t.AnyStr] | t.Callable[..., t.Iterator[t.AnyStr]],\n-) -> t.Iterator[t.AnyStr]:\n-    \"\"\"Request contexts disappear when the response is started on the server.\n-    This is done for efficiency reasons and to make it less likely to encounter\n-    memory leaks with badly written WSGI middlewares.  The downside is that if\n-    you are using streamed responses, the generator cannot access request bound\n-    information any more.\n-\n-    This function however can help you keep the context around for longer::\n-\n-        from flask import stream_with_context, request, Response\n-\n-        @app.route('/stream')\n-        def streamed_response():\n-            @stream_with_context\n-            def generate():\n-                yield 'Hello '\n-                yield request.args['name']\n-                yield '!'\n-            return Response(generate())\n-\n-    Alternatively it can also be used around a specific generator::\n-\n-        from flask import stream_with_context, request, Response\n-\n-        @app.route('/stream')\n-        def streamed_response():\n-            def generate():\n-                yield 'Hello '\n-                yield request.args['name']\n-                yield '!'\n-            return Response(stream_with_context(generate()))\n-\n-    .. versionadded:: 0.9\n-    \"\"\"\n-    try:\n-        gen = iter(generator_or_function)  # type: ignore[arg-type]\n-    except TypeError:\n-\n-        def decorator(*args: t.Any, **kwargs: t.Any) -> t.Any:\n-            gen = generator_or_function(*args, **kwargs)  # type: ignore[operator]\n-            return stream_with_context(gen)\n-\n-        return update_wrapper(decorator, generator_or_function)  # type: ignore[arg-type, return-value]\n-\n-    def generator() -> t.Iterator[t.AnyStr | None]:\n-        ctx = _cv_request.get(None)\n-        if ctx is None:\n-            raise RuntimeError(\n-                \"'stream_with_context' can only be used when a request\"\n-                \" context is active, such as in a view function.\"\n-            )\n-        with ctx:\n-            # Dummy sentinel.  Has to be inside the context block or we're\n-            # not actually keeping the context around.\n-            yield None\n-\n-            # The try/finally is here so that if someone passes a WSGI level\n-            # iterator in we're still running the cleanup logic.  Generators\n-            # don't need that because they are closed on their destruction\n-            # automatically.\n-            try:\n-                yield from gen\n-            finally:\n-                if hasattr(gen, \"close\"):\n-                    gen.close()\n-\n-    # The trick is to start the generator.  Then the code execution runs until\n-    # the first dummy None is yielded at which point the context was already\n-    # pushed.  This item is discarded.  Then when the iteration continues the\n-    # real generator is executed.\n-    wrapped_g = generator()\n-    next(wrapped_g)\n-    return wrapped_g  # type: ignore[return-value]\n+    generator_or_function: t.Iterator[t.AnyStr],\n+) -> t.Iterator[t.AnyStr]: ..."
+      }
+    ]
+  },
+  {
+    "commit": "4e6384da",
+    "commit_subject": "Merge branch '3.0.x'",
+    "caller_id": "sym:src/flask/config.py:Config.__init__",
+    "caller_file": "src/flask/config.py",
+    "caller_name": "Config.__init__",
+    "caller_code": "    def __init__(\n        self,\n        root_path: str | os.PathLike[str],\n        defaults: dict[str, t.Any] | None = None,\n    ) -> None:\n        super().__init__(defaults or {})\n        self.root_path = root_path",
+    "changed_callees": [
+      {
+        "callee_id": "sym:src/flask/sansio/app.py:App.__init__",
+        "callee_name": "App.__init__",
+        "callee_file": "src/flask/sansio/app.py",
+        "confidence": "heuristic",
+        "diff": "--- a/src/flask/sansio/app.py:App.__init__\n+++ b/src/flask/sansio/app.py\n@@ -10,7 +10,7 @@\n         instance_path: str | None = None,\n         instance_relative_config: bool = False,\n         root_path: str | None = None,\n-    ):\n+    ) -> None:\n         super().__init__(\n             import_name=import_name,\n             static_folder=static_folder,"
+      }
+    ]
+  },
+  {
+    "commit": "4e6384da",
+    "commit_subject": "Merge branch '3.0.x'",
+    "caller_id": "sym:tests/test_helpers.py:TestStreaming.test_streaming_with_context_and_custom_close.index",
+    "caller_file": "tests/test_helpers.py",
+    "caller_name": "TestStreaming.test_streaming_with_context_and_custom_close.index",
+    "caller_code": "        def index():\n            def generate():\n                yield \"Hello \"\n                yield flask.request.args[\"name\"]\n                yield \"!\"\n\n            return flask.Response(flask.stream_with_context(Wrapper(generate())))",
+    "changed_callees": [
+      {
+        "callee_id": "sym:src/flask/helpers.py:stream_with_context",
+        "callee_name": "stream_with_context",
+        "callee_file": "src/flask/helpers.py",
+        "confidence": "heuristic",
+        "diff": "--- a/src/flask/helpers.py:stream_with_context\n+++ b/src/flask/helpers.py\n@@ -1,75 +1,3 @@\n def stream_with_context(\n-    generator_or_function: t.Iterator[t.AnyStr] | t.Callable[..., t.Iterator[t.AnyStr]],\n-) -> t.Iterator[t.AnyStr]:\n-    \"\"\"Request contexts disappear when the response is started on the server.\n-    This is done for efficiency reasons and to make it less likely to encounter\n-    memory leaks with badly written WSGI middlewares.  The downside is that if\n-    you are using streamed responses, the generator cannot access request bound\n-    information any more.\n-\n-    This function however can help you keep the context around for longer::\n-\n-        from flask import stream_with_context, request, Response\n-\n-        @app.route('/stream')\n-        def streamed_response():\n-            @stream_with_context\n-            def generate():\n-                yield 'Hello '\n-                yield request.args['name']\n-                yield '!'\n-            return Response(generate())\n-\n-    Alternatively it can also be used around a specific generator::\n-\n-        from flask import stream_with_context, request, Response\n-\n-        @app.route('/stream')\n-        def streamed_response():\n-            def generate():\n-                yield 'Hello '\n-                yield request.args['name']\n-                yield '!'\n-            return Response(stream_with_context(generate()))\n-\n-    .. versionadded:: 0.9\n-    \"\"\"\n-    try:\n-        gen = iter(generator_or_function)  # type: ignore[arg-type]\n-    except TypeError:\n-\n-        def decorator(*args: t.Any, **kwargs: t.Any) -> t.Any:\n-            gen = generator_or_function(*args, **kwargs)  # type: ignore[operator]\n-            return stream_with_context(gen)\n-\n-        return update_wrapper(decorator, generator_or_function)  # type: ignore[arg-type, return-value]\n-\n-    def generator() -> t.Iterator[t.AnyStr | None]:\n-        ctx = _cv_request.get(None)\n-        if ctx is None:\n-            raise RuntimeError(\n-                \"'stream_with_context' can only be used when a request\"\n-                \" context is active, such as in a view function.\"\n-            )\n-        with ctx:\n-            # Dummy sentinel.  Has to be inside the context block or we're\n-            # not actually keeping the context around.\n-            yield None\n-\n-            # The try/finally is here so that if someone passes a WSGI level\n-            # iterator in we're still running the cleanup logic.  Generators\n-            # don't need that because they are closed on their destruction\n-            # automatically.\n-            try:\n-                yield from gen\n-            finally:\n-                if hasattr(gen, \"close\"):\n-                    gen.close()\n-\n-    # The trick is to start the generator.  Then the code execution runs until\n-    # the first dummy None is yielded at which point the context was already\n-    # pushed.  This item is discarded.  Then when the iteration continues the\n-    # real generator is executed.\n-    wrapped_g = generator()\n-    next(wrapped_g)\n-    return wrapped_g  # type: ignore[return-value]\n+    generator_or_function: t.Iterator[t.AnyStr],\n+) -> t.Iterator[t.AnyStr]: ..."
+      }
+    ]
+  },
+  {
+    "commit": "70d04b5a",
+    "commit_subject": "pass context through dispatch methods (#5818)",
+    "caller_id": "sym:tests/test_templating.py:test_add_template_filter_with_name_and_template.index",
+    "caller_file": "tests/test_templating.py",
+    "caller_name": "test_add_template_filter_with_name_and_template.index",
+    "caller_code": "    def index():\n        return flask.render_template(\"template_filter.html\", value=\"abcd\")",
+    "changed_callees": [
+      {
+        "callee_id": "sym:src/flask/templating.py:render_template",
+        "callee_name": "render_template",
+        "callee_file": "src/flask/templating.py",
+        "confidence": "heuristic",
+        "diff": "--- a/src/flask/templating.py:render_template\n+++ b/src/flask/templating.py\n@@ -8,6 +8,6 @@\n         a list is given, the first name to exist will be rendered.\n     :param context: The variables to make available in the template.\n     \"\"\"\n-    app = current_app._get_current_object()\n-    template = app.jinja_env.get_or_select_template(template_name_or_list)\n-    return _render(app, template, context)\n+    ctx = app_ctx._get_current_object()\n+    template = ctx.app.jinja_env.get_or_select_template(template_name_or_list)\n+    return _render(ctx, template, context)"
+      }
+    ]
+  },
+  {
+    "commit": "70d04b5a",
+    "commit_subject": "pass context through dispatch methods (#5818)",
+    "caller_id": "sym:tests/test_signals.py:test_before_render_template.index",
+    "caller_file": "tests/test_signals.py",
+    "caller_name": "test_before_render_template.index",
+    "caller_code": "    def index():\n        return flask.render_template(\"simple_template.html\", whiskey=42)",
+    "changed_callees": [
+      {
+        "callee_id": "sym:src/flask/templating.py:render_template",
+        "callee_name": "render_template",
+        "callee_file": "src/flask/templating.py",
+        "confidence": "heuristic",
+        "diff": "--- a/src/flask/templating.py:render_template\n+++ b/src/flask/templating.py\n@@ -8,6 +8,6 @@\n         a list is given, the first name to exist will be rendered.\n     :param context: The variables to make available in the template.\n     \"\"\"\n-    app = current_app._get_current_object()\n-    template = app.jinja_env.get_or_select_template(template_name_or_list)\n-    return _render(app, template, context)\n+    ctx = app_ctx._get_current_object()\n+    template = ctx.app.jinja_env.get_or_select_template(template_name_or_list)\n+    return _render(ctx, template, context)"
+      }
+    ]
+  },
+  {
+    "commit": "70d04b5a",
+    "commit_subject": "pass context through dispatch methods (#5818)",
+    "caller_id": "sym:examples/tutorial/flaskr/auth.py:register",
+    "caller_file": "examples/tutorial/flaskr/auth.py",
+    "caller_name": "register",
+    "caller_code": "def register():\n    \"\"\"Register a new user.\n\n    Validates that the username is not already taken. Hashes the\n    password for security.\n    \"\"\"\n    if request.method == \"POST\":\n        username = request.form[\"username\"]\n        password = request.form[\"password\"]\n        db = get_db()\n        error = None\n\n        if not username:\n            error = \"Username is required.\"\n        elif not password:\n            error = \"Password is required.\"\n\n        if error is None:\n            try:\n                db.execute(\n                    \"INSERT INTO user (username, password) VALUES (?, ?)\",\n                    (username, generate_password_hash(password)),\n                )\n                db.commit()\n            except db.IntegrityError:\n                # The username was already taken, which caused the\n                # commit to fail. Show a validation error.\n                error = f\"User {username} is already registered.\"\n            else:\n                # Success, go to the login page.\n                return redirect(url_for(\"auth.login\"))\n\n        flash(error)\n\n    return render_template(\"auth/register.html\")",
+    "changed_callees": [
+      {
+        "callee_id": "sym:src/flask/templating.py:render_template",
+        "callee_name": "render_template",
+        "callee_file": "src/flask/templating.py",
+        "confidence": "heuristic",
+        "diff": "--- a/src/flask/templating.py:render_template\n+++ b/src/flask/templating.py\n@@ -8,6 +8,6 @@\n         a list is given, the first name to exist will be rendered.\n     :param context: The variables to make available in the template.\n     \"\"\"\n-    app = current_app._get_current_object()\n-    template = app.jinja_env.get_or_select_template(template_name_or_list)\n-    return _render(app, template, context)\n+    ctx = app_ctx._get_current_object()\n+    template = ctx.app.jinja_env.get_or_select_template(template_name_or_list)\n+    return _render(ctx, template, context)"
+      }
+    ]
+  },
+  {
+    "commit": "728c5e44",
+    "commit_subject": "drop support for Python 3.10 (#6168)",
+    "caller_id": "sym:src/flask/app.py:Flask.do_teardown_request",
+    "caller_file": "src/flask/app.py",
+    "caller_name": "Flask.do_teardown_request",
+    "caller_code": "    def do_teardown_request(\n        self, ctx: AppContext, exc: BaseException | None = None\n    ) -> None:\n        \"\"\"Called after the request is dispatched and the response is finalized,\n        right before the request context is popped. Called by\n        :meth:`.AppContext.pop`.\n\n        This calls all functions decorated with :meth:`teardown_request`, and\n        :meth:`Blueprint.teardown_request` if a blueprint handled the request.\n        Finally, the :data:`request_tearing_down` signal is sent.\n\n        :param exc: An unhandled exception raised while dispatching the request.\n            Passed to each teardown function.\n\n        .. versionchanged:: 3.2\n            All callbacks are called rather than stopping on the first error.\n\n        .. versionchanged:: 0.9\n            Added the ``exc`` argument.\n        \"\"\"\n        collect_errors = _CollectErrors()\n\n        for name in chain(ctx.request.blueprints, (None,)):\n            if name in self.teardown_request_funcs:\n                for func in reversed(self.teardown_request_funcs[name]):\n                    with collect_errors:\n                        self.ensure_sync(func)(exc)\n\n        with collect_errors:\n            request_tearing_down.send(self, _async_wrapper=self.ensure_sync, exc=exc)\n\n        collect_errors.raise_any(\"Errors during request teardown\")",
+    "changed_callees": [
+      {
+        "callee_id": "sym:src/flask/helpers.py:_CollectErrors",
+        "callee_name": "_CollectErrors",
+        "callee_file": "src/flask/helpers.py",
+        "confidence": "exact",
+        "diff": "--- a/src/flask/helpers.py:_CollectErrors\n+++ b/src/flask/helpers.py\n@@ -23,7 +23,4 @@\n     def raise_any(self, message: str) -> None:\n         \"\"\"Raise if any errors were collected.\"\"\"\n         if self.errors:\n-            if sys.version_info >= (3, 11):\n-                raise BaseExceptionGroup(message, self.errors)  # noqa: F821\n-            else:\n-                raise self.errors[0]\n+            raise BaseExceptionGroup(message, self.errors)"
+      },
+      {
+        "callee_id": "sym:src/flask/helpers.py:_CollectErrors.raise_any",
+        "callee_name": "_CollectErrors.raise_any",
+        "callee_file": "src/flask/helpers.py",
+        "confidence": "heuristic",
+        "diff": "--- a/src/flask/helpers.py:_CollectErrors.raise_any\n+++ b/src/flask/helpers.py\n@@ -1,7 +1,4 @@\n     def raise_any(self, message: str) -> None:\n         \"\"\"Raise if any errors were collected.\"\"\"\n         if self.errors:\n-            if sys.version_info >= (3, 11):\n-                raise BaseExceptionGroup(message, self.errors)  # noqa: F821\n-            else:\n-                raise self.errors[0]\n+            raise BaseExceptionGroup(message, self.errors)"
+      }
+    ]
+  },
+  {
+    "commit": "728c5e44",
+    "commit_subject": "drop support for Python 3.10 (#6168)",
+    "caller_id": "sym:src/flask/ctx.py:AppContext.pop",
+    "caller_file": "src/flask/ctx.py",
+    "caller_name": "AppContext.pop",
+    "caller_code": "    def pop(self, exc: BaseException | None = None) -> None:\n        \"\"\"Pop this context so that it is no longer the active context. Then\n        call teardown functions and signals.\n\n        Typically, this is not used directly. Instead, use a ``with`` block\n        to manage the context.\n\n        This context must currently be the active context, otherwise a\n        :exc:`RuntimeError` is raised. In some situations, such as streaming or\n        testing, the context may have been pushed multiple times. It will only\n        trigger cleanup once it has been popped as many times as it was pushed.\n        Until then, it will remain the active context.\n\n        :param exc: An unhandled exception that was raised while the context was\n            active. Passed to teardown functions.\n\n        .. versionchanged:: 0.9\n            Added the ``exc`` argument.\n        \"\"\"\n        if self._cv_token is None:\n            raise RuntimeError(f\"Cannot pop this context ({self!r}), it is not pushed.\")\n\n        ctx = _cv_app.get(None)\n\n        if ctx is None or self._cv_token is None:\n            raise RuntimeError(\n                f\"Cannot pop this context ({self!r}), there is no active context.\"\n            )\n\n        if ctx is not self:\n            raise RuntimeError(\n                f\"Cannot pop this context ({self!r}), it is not the active\"\n                f\" context ({ctx!r}).\"\n            )\n\n        self._push_count -= 1\n\n        if self._push_count > 0:\n            return\n\n        collect_errors = _CollectErrors()\n\n        if self._request is not None:\n            with collect_errors:\n                self.app.do_teardown_request(self, exc)\n\n            with collect_errors:\n                self._request.close()\n\n        with collect_errors:",
+    "changed_callees": [
+      {
+        "callee_id": "sym:src/flask/helpers.py:_CollectErrors",
+        "callee_name": "_CollectErrors",
+        "callee_file": "src/flask/helpers.py",
+        "confidence": "exact",
+        "diff": "--- a/src/flask/helpers.py:_CollectErrors\n+++ b/src/flask/helpers.py\n@@ -23,7 +23,4 @@\n     def raise_any(self, message: str) -> None:\n         \"\"\"Raise if any errors were collected.\"\"\"\n         if self.errors:\n-            if sys.version_info >= (3, 11):\n-                raise BaseExceptionGroup(message, self.errors)  # noqa: F821\n-            else:\n-                raise self.errors[0]\n+            raise BaseExceptionGroup(message, self.errors)"
+      },
+      {
+        "callee_id": "sym:src/flask/helpers.py:_CollectErrors.raise_any",
+        "callee_name": "_CollectErrors.raise_any",
+        "callee_file": "src/flask/helpers.py",
+        "confidence": "heuristic",
+        "diff": "--- a/src/flask/helpers.py:_CollectErrors.raise_any\n+++ b/src/flask/helpers.py\n@@ -1,7 +1,4 @@\n     def raise_any(self, message: str) -> None:\n         \"\"\"Raise if any errors were collected.\"\"\"\n         if self.errors:\n-            if sys.version_info >= (3, 11):\n-                raise BaseExceptionGroup(message, self.errors)  # noqa: F821\n-            else:\n-                raise self.errors[0]\n+            raise BaseExceptionGroup(message, self.errors)"
+      }
+    ]
+  },
+  {
+    "commit": "728c5e44",
+    "commit_subject": "drop support for Python 3.10 (#6168)",
+    "caller_id": "sym:src/flask/app.py:Flask.do_teardown_appcontext",
+    "caller_file": "src/flask/app.py",
+    "caller_name": "Flask.do_teardown_appcontext",
+    "caller_code": "    def do_teardown_appcontext(\n        self, ctx: AppContext, exc: BaseException | None = None\n    ) -> None:\n        \"\"\"Called right before the application context is popped. Called by\n        :meth:`.AppContext.pop`.\n\n        This calls all functions decorated with :meth:`teardown_appcontext`.\n        Then the :data:`appcontext_tearing_down` signal is sent.\n\n        :param exc: An unhandled exception raised while the context was active.\n            Passed to each teardown function.\n\n        .. versionchanged:: 3.2\n            All callbacks are called rather than stopping on the first error.\n\n        .. versionadded:: 0.9\n        \"\"\"\n        collect_errors = _CollectErrors()\n\n        for func in reversed(self.teardown_appcontext_funcs):\n            with collect_errors:\n                self.ensure_sync(func)(exc)\n\n        with collect_errors:\n            appcontext_tearing_down.send(self, _async_wrapper=self.ensure_sync, exc=exc)\n\n        collect_errors.raise_any(\"Errors during app teardown\")",
+    "changed_callees": [
+      {
+        "callee_id": "sym:src/flask/helpers.py:_CollectErrors",
+        "callee_name": "_CollectErrors",
+        "callee_file": "src/flask/helpers.py",
+        "confidence": "exact",
+        "diff": "--- a/src/flask/helpers.py:_CollectErrors\n+++ b/src/flask/helpers.py\n@@ -23,7 +23,4 @@\n     def raise_any(self, message: str) -> None:\n         \"\"\"Raise if any errors were collected.\"\"\"\n         if self.errors:\n-            if sys.version_info >= (3, 11):\n-                raise BaseExceptionGroup(message, self.errors)  # noqa: F821\n-            else:\n-                raise self.errors[0]\n+            raise BaseExceptionGroup(message, self.errors)"
+      },
+      {
+        "callee_id": "sym:src/flask/helpers.py:_CollectErrors.raise_any",
+        "callee_name": "_CollectErrors.raise_any",
+        "callee_file": "src/flask/helpers.py",
+        "confidence": "heuristic",
+        "diff": "--- a/src/flask/helpers.py:_CollectErrors.raise_any\n+++ b/src/flask/helpers.py\n@@ -1,7 +1,4 @@\n     def raise_any(self, message: str) -> None:\n         \"\"\"Raise if any errors were collected.\"\"\"\n         if self.errors:\n-            if sys.version_info >= (3, 11):\n-                raise BaseExceptionGroup(message, self.errors)  # noqa: F821\n-            else:\n-                raise self.errors[0]\n+            raise BaseExceptionGroup(message, self.errors)"
+      }
+    ]
+  },
+  {
+    "commit": "7522c4bc",
+    "commit_subject": "update env file precedence (#5630)",
+    "caller_id": "sym:src/flask/blueprints.py:Blueprint.__init__",
+    "caller_file": "src/flask/blueprints.py",
+    "caller_name": "Blueprint.__init__",
+    "caller_code": "    def __init__(\n        self,\n        name: str,\n        import_name: str,\n        static_folder: str | os.PathLike[str] | None = None,\n        static_url_path: str | None = None,\n        template_folder: str | os.PathLike[str] | None = None,\n        url_prefix: str | None = None,\n        subdomain: str | None = None,\n        url_defaults: dict[str, t.Any] | None = None,\n        root_path: str | None = None,\n        cli_group: str | None = _sentinel,  # type: ignore\n    ) -> None:\n        super().__init__(\n            name,\n            import_name,\n            static_folder,\n            static_url_path,\n            template_folder,\n            url_prefix,\n            subdomain,\n            url_defaults,\n            root_path,\n            cli_group,\n        )\n\n        #: The Click command group for registering CLI commands for this\n        #: object. The commands are available from the ``flask`` command\n        #: once the application has been discovered and blueprints have\n        #: been registered.\n        self.cli = AppGroup()\n\n        # Set the name of the Click group in case someone wants to add\n        # the app's commands to another CLI tool.\n        self.cli.name = self.name",
+    "changed_callees": [
+      {
+        "callee_id": "sym:src/flask/cli.py:ScriptInfo.__init__",
+        "callee_name": "ScriptInfo.__init__",
+        "callee_file": "src/flask/cli.py",
+        "confidence": "heuristic",
+        "diff": "--- a/src/flask/cli.py:ScriptInfo.__init__\n+++ b/src/flask/cli.py\n@@ -3,6 +3,7 @@\n         app_import_path: str | None = None,\n         create_app: t.Callable[..., Flask] | None = None,\n         set_debug_flag: bool = True,\n+        load_dotenv_defaults: bool = True,\n     ) -> None:\n         #: Optionally the import path for the Flask application.\n         self.app_import_path = app_import_path\n@@ -13,4 +14,14 @@\n         #: this script info.\n         self.data: dict[t.Any, t.Any] = {}\n         self.set_debug_flag = set_debug_flag\n+\n+        self.load_dotenv_defaults = get_load_dotenv(load_dotenv_defaults)\n+        \"\"\"Whether default ``.flaskenv`` and ``.env`` files should be loaded.\n+\n+        ``ScriptInfo`` doesn't load anything, this is for reference when doing\n+        the load elsewhere during processing.\n+\n+        .. versionadded:: 3.1\n+        \"\"\"\n+\n         self._loaded_app: Flask | None = None"
+      }
+    ]
+  },
+  {
+    "commit": "7522c4bc",
+    "commit_subject": "update env file precedence (#5630)",
+    "caller_id": "sym:src/flask/testing.py:FlaskCliRunner.__init__",
+    "caller_file": "src/flask/testing.py",
+    "caller_name": "FlaskCliRunner.__init__",
+    "caller_code": "    def __init__(self, app: Flask, **kwargs: t.Any) -> None:\n        self.app = app\n        super().__init__(**kwargs)",
+    "changed_callees": [
+      {
+        "callee_id": "sym:src/flask/cli.py:ScriptInfo.__init__",
+        "callee_name": "ScriptInfo.__init__",
+        "callee_file": "src/flask/cli.py",
+        "confidence": "heuristic",
+        "diff": "--- a/src/flask/cli.py:ScriptInfo.__init__\n+++ b/src/flask/cli.py\n@@ -3,6 +3,7 @@\n         app_import_path: str | None = None,\n         create_app: t.Callable[..., Flask] | None = None,\n         set_debug_flag: bool = True,\n+        load_dotenv_defaults: bool = True,\n     ) -> None:\n         #: Optionally the import path for the Flask application.\n         self.app_import_path = app_import_path\n@@ -13,4 +14,14 @@\n         #: this script info.\n         self.data: dict[t.Any, t.Any] = {}\n         self.set_debug_flag = set_debug_flag\n+\n+        self.load_dotenv_defaults = get_load_dotenv(load_dotenv_defaults)\n+        \"\"\"Whether default ``.flaskenv`` and ``.env`` files should be loaded.\n+\n+        ``ScriptInfo`` doesn't load anything, this is for reference when doing\n+        the load elsewhere during processing.\n+\n+        .. versionadded:: 3.1\n+        \"\"\"\n+\n         self._loaded_app: Flask | None = None"
+      }
+    ]
+  },
+  {
+    "commit": "7522c4bc",
+    "commit_subject": "update env file precedence (#5630)",
+    "caller_id": "sym:src/flask/testing.py:FlaskCliRunner.invoke",
+    "caller_file": "src/flask/testing.py",
+    "caller_name": "FlaskCliRunner.invoke",
+    "caller_code": "    def invoke(  # type: ignore\n        self, cli: t.Any = None, args: t.Any = None, **kwargs: t.Any\n    ) -> t.Any:\n        \"\"\"Invokes a CLI command in an isolated environment. See\n        :meth:`CliRunner.invoke <click.testing.CliRunner.invoke>` for\n        full method documentation. See :ref:`testing-cli` for examples.\n\n        If the ``obj`` argument is not given, passes an instance of\n        :class:`~flask.cli.ScriptInfo` that knows how to load the Flask\n        app being tested.\n\n        :param cli: Command object to invoke. Default is the app's\n            :attr:`~flask.app.Flask.cli` group.\n        :param args: List of strings to invoke the command with.\n\n        :return: a :class:`~click.testing.Result` object.\n        \"\"\"\n        if cli is None:\n            cli = self.app.cli\n\n        if \"obj\" not in kwargs:\n            kwargs[\"obj\"] = ScriptInfo(create_app=lambda: self.app)\n\n        return super().invoke(cli, args, **kwargs)",
+    "changed_callees": [
+      {
+        "callee_id": "sym:src/flask/cli.py:ScriptInfo",
+        "callee_name": "ScriptInfo",
+        "callee_file": "src/flask/cli.py",
+        "confidence": "exact",
+        "diff": "--- a/src/flask/cli.py:ScriptInfo\n+++ b/src/flask/cli.py\n@@ -5,6 +5,9 @@\n     a bigger role.  Typically it's created automatically by the\n     :class:`FlaskGroup` but you can also manually create it and pass it\n     onwards as click object.\n+\n+    .. versionchanged:: 3.1\n+        Added the ``load_dotenv_defaults`` parameter and attribute.\n     \"\"\"\n \n     def __init__(\n@@ -12,6 +15,7 @@\n         app_import_path: str | None = None,\n         create_app: t.Callable[..., Flask] | None = None,\n         set_debug_flag: bool = True,\n+        load_dotenv_defaults: bool = True,\n     ) -> None:\n         #: Optionally the import path for the Flask application.\n         self.app_import_path = app_import_path\n@@ -22,6 +26,16 @@\n         #: this script info.\n         self.data: dict[t.Any, t.Any] = {}\n         self.set_debug_flag = set_debug_flag\n+\n+        self.load_dotenv_defaults = get_load_dotenv(load_dotenv_defaults)\n+        \"\"\"Whether default ``.flaskenv`` and ``.env`` files should be loaded.\n+\n+        ``ScriptInfo`` doesn't load anything, this is for reference when doing\n+        the load elsewhere during processing.\n+\n+        .. versionadded:: 3.1\n+        \"\"\"\n+\n         self._loaded_app: Flask | None = None\n \n     def load_app(self) -> Flask:"
+      }
+    ]
+  },
+  {
+    "commit": "7b008869",
+    "commit_subject": "fix typing",
+    "caller_id": "sym:src/flask/app.py:Flask.finalize_request",
+    "caller_file": "src/flask/app.py",
+    "caller_name": "Flask.finalize_request",
+    "caller_code": "    def finalize_request(\n        self,\n        ctx: AppContext,\n        rv: ft.ResponseReturnValue | HTTPException,\n        from_error_handler: bool = False,\n    ) -> Response:\n        \"\"\"Given the return value from a view function this finalizes\n        the request by converting it into a response and invoking the\n        postprocessing functions.  This is invoked for both normal\n        request dispatching as well as error handlers.\n\n        Because this means that it might be called as a result of a\n        failure a special safe mode is available which can be enabled\n        with the `from_error_handler` flag.  If enabled, failures in\n        response processing will be logged and otherwise ignored.\n\n        :internal:\n        \"\"\"\n        response = self.make_response(rv)\n        try:\n            response = self.process_response(ctx, response)\n            request_finished.send(\n                self, _async_wrapper=self.ensure_sync, response=response\n            )\n        except Exception:\n            if not from_error_handler:\n                raise\n            self.logger.exception(\n                \"Request finalizing failed with an error while handling an error\"\n            )\n        return response",
+    "changed_callees": [
+      {
+        "callee_id": "sym:src/flask/app.py:Flask.process_response",
+        "callee_name": "Flask.process_response",
+        "callee_file": "src/flask/app.py",
+        "confidence": "exact",
+        "diff": "--- a/src/flask/app.py:Flask.process_response\n+++ b/src/flask/app.py\n@@ -19,7 +19,7 @@\n                 for func in reversed(self.after_request_funcs[name]):\n                     response = self.ensure_sync(func)(response)\n \n-        if not self.session_interface.is_null_session(ctx._session):\n-            self.session_interface.save_session(self, ctx._session, response)\n+        if not self.session_interface.is_null_session(ctx._get_session()):\n+            self.session_interface.save_session(self, ctx._get_session(), response)\n \n         return response"
+      }
+    ]
+  },
+  {
+    "commit": "7b21d43d",
+    "commit_subject": "configure and check `request.trusted_hosts` (#5637)",
+    "caller_id": "sym:src/flask/ctx.py:RequestContext.__init__",
+    "caller_file": "src/flask/ctx.py",
+    "caller_name": "RequestContext.__init__",
+    "caller_code": "    def __init__(\n        self,\n        app: Flask,\n        environ: WSGIEnvironment,\n        request: Request | None = None,\n        session: SessionMixin | None = None,\n    ) -> None:\n        self.app = app\n        if request is None:\n            request = app.request_class(environ)\n            request.json_module = app.json\n        self.request: Request = request\n        self.url_adapter = None\n        try:\n            self.url_adapter = app.create_url_adapter(self.request)\n        except HTTPException as e:\n            self.request.routing_exception = e\n        self.flashes: list[tuple[str, str]] | None = None\n        self.session: SessionMixin | None = session\n        # Functions that should be executed after the request on the response\n        # object.  These will be called before the regular \"after_request\"\n        # functions.\n        self._after_request_functions: list[ft.AfterRequestCallable[t.Any]] = []\n\n        self._cv_tokens: list[\n            tuple[contextvars.Token[RequestContext], AppContext | None]\n        ] = []",
+    "changed_callees": [
+      {
+        "callee_id": "sym:src/flask/app.py:Flask.create_url_adapter",
+        "callee_name": "Flask.create_url_adapter",
+        "callee_file": "src/flask/app.py",
+        "confidence": "heuristic",
+        "diff": "--- a/src/flask/app.py:Flask.create_url_adapter\n+++ b/src/flask/app.py\n@@ -19,6 +19,11 @@\n         .. versionadded:: 0.6\n         \"\"\"\n         if request is not None:\n+            if (trusted_hosts := self.config[\"TRUSTED_HOSTS\"]) is not None:\n+                request.trusted_hosts = trusted_hosts\n+\n+            # Check trusted_hosts here until bind_to_environ does.\n+            request.host = get_host(request.environ, request.trusted_hosts)  # pyright: ignore\n             subdomain = None\n             server_name = self.config[\"SERVER_NAME\"]\n "
+      }
+    ]
+  },
+  {
+    "commit": "7b21d43d",
+    "commit_subject": "configure and check `request.trusted_hosts` (#5637)",
+    "caller_id": "sym:src/flask/app.py:Flask.url_for",
+    "caller_file": "src/flask/app.py",
+    "caller_name": "Flask.url_for",
+    "caller_code": "    def url_for(\n        self,\n        /,\n        endpoint: str,\n        *,\n        _anchor: str | None = None,\n        _method: str | None = None,\n        _scheme: str | None = None,\n        _external: bool | None = None,\n        **values: t.Any,\n    ) -> str:\n        \"\"\"Generate a URL to the given endpoint with the given values.\n\n        This is called by :func:`flask.url_for`, and can be called\n        directly as well.\n\n        An *endpoint* is the name of a URL rule, usually added with\n        :meth:`@app.route() <route>`, and usually the same name as the\n        view function. A route defined in a :class:`~flask.Blueprint`\n        will prepend the blueprint's name separated by a ``.`` to the\n        endpoint.\n\n        In some cases, such as email messages, you want URLs to include\n        the scheme and domain, like ``https://example.com/hello``. When\n        not in an active request, URLs will be external by default, but\n        this requires setting :data:`SERVER_NAME` so Flask knows what\n        domain to use. :data:`APPLICATION_ROOT` and\n        :data:`PREFERRED_URL_SCHEME` should also be configured as\n        needed. This config is only used when not in an active request.\n\n        Functions can be decorated with :meth:`url_defaults` to modify\n        keyword arguments before the URL is built.\n\n        If building fails for some reason, such as an unknown endpoint\n        or incorrect values, the app's :meth:`handle_url_build_error`\n        method is called. If that returns a string, that is returned,\n        otherwise a :exc:`~werkzeug.routing.BuildError` is raised.\n\n        :param endpoint: The endpoint name associated with the URL to\n            generate. If this starts with a ``.``, the current blueprint\n            name (if any) will be used.\n        :param _anchor: If given, append this as ``#anchor`` to the URL.\n        :param _method: If given, generate the URL associated with this\n            method for the endpoint.\n        :param _scheme: If given, the URL will have this scheme if it\n            is external.\n        :param _external: If given, prefer the URL to be internal\n            (False) or require it to be external (True). External URLs\n            include the scheme and domain. When not in an active\n            request, URLs are external by default.",
+    "changed_callees": [
+      {
+        "callee_id": "sym:src/flask/app.py:Flask.create_url_adapter",
+        "callee_name": "Flask.create_url_adapter",
+        "callee_file": "src/flask/app.py",
+        "confidence": "exact",
+        "diff": "--- a/src/flask/app.py:Flask.create_url_adapter\n+++ b/src/flask/app.py\n@@ -19,6 +19,11 @@\n         .. versionadded:: 0.6\n         \"\"\"\n         if request is not None:\n+            if (trusted_hosts := self.config[\"TRUSTED_HOSTS\"]) is not None:\n+                request.trusted_hosts = trusted_hosts\n+\n+            # Check trusted_hosts here until bind_to_environ does.\n+            request.host = get_host(request.environ, request.trusted_hosts)  # pyright: ignore\n             subdomain = None\n             server_name = self.config[\"SERVER_NAME\"]\n "
+      }
+    ]
+  },
+  {
+    "commit": "7b21d43d",
+    "commit_subject": "configure and check `request.trusted_hosts` (#5637)",
+    "caller_id": "sym:src/flask/ctx.py:AppContext.__init__",
+    "caller_file": "src/flask/ctx.py",
+    "caller_name": "AppContext.__init__",
+    "caller_code": "    def __init__(self, app: Flask) -> None:\n        self.app = app\n        self.url_adapter = app.create_url_adapter(None)\n        self.g: _AppCtxGlobals = app.app_ctx_globals_class()\n        self._cv_tokens: list[contextvars.Token[AppContext]] = []",
+    "changed_callees": [
+      {
+        "callee_id": "sym:src/flask/app.py:Flask.create_url_adapter",
+        "callee_name": "Flask.create_url_adapter",
+        "callee_file": "src/flask/app.py",
+        "confidence": "heuristic",
+        "diff": "--- a/src/flask/app.py:Flask.create_url_adapter\n+++ b/src/flask/app.py\n@@ -19,6 +19,11 @@\n         .. versionadded:: 0.6\n         \"\"\"\n         if request is not None:\n+            if (trusted_hosts := self.config[\"TRUSTED_HOSTS\"]) is not None:\n+                request.trusted_hosts = trusted_hosts\n+\n+            # Check trusted_hosts here until bind_to_environ does.\n+            request.host = get_host(request.environ, request.trusted_hosts)  # pyright: ignore\n             subdomain = None\n             server_name = self.config[\"SERVER_NAME\"]\n "
+      }
+    ]
+  },
+  {
+    "commit": "99ce7ed0",
+    "commit_subject": "drop support for Python 3.8 (#5623)",
+    "caller_id": "sym:examples/celery/src/task_app/__init__.py:create_app",
+    "caller_file": "examples/celery/src/task_app/__init__.py",
+    "caller_name": "create_app",
+    "caller_code": "def create_app() -> Flask:\n    app = Flask(__name__)\n    app.config.from_mapping(\n        CELERY=dict(\n            broker_url=\"redis://localhost\",\n            result_backend=\"redis://localhost\",\n            task_ignore_result=True,\n        ),\n    )\n    app.config.from_prefixed_env()\n    celery_init_app(app)\n\n    @app.route(\"/\")\n    def index() -> str:\n        return render_template(\"index.html\")\n\n    from . import views\n\n    app.register_blueprint(views.bp)\n    return app",
+    "changed_callees": [
+      {
+        "callee_id": "sym:src/flask/config.py:Config.from_prefixed_env",
+        "callee_name": "Config.from_prefixed_env",
+        "callee_file": "src/flask/config.py",
+        "confidence": "heuristic",
+        "diff": "--- a/src/flask/config.py:Config.from_prefixed_env\n+++ b/src/flask/config.py\n@@ -25,22 +25,19 @@\n         .. versionadded:: 2.1\n         \"\"\"\n         prefix = f\"{prefix}_\"\n-        len_prefix = len(prefix)\n \n         for key in sorted(os.environ):\n             if not key.startswith(prefix):\n                 continue\n \n             value = os.environ[key]\n+            key = key.removeprefix(prefix)\n \n             try:\n                 value = loads(value)\n             except Exception:\n                 # Keep the value as a string if loading failed.\n                 pass\n-\n-            # Change to key.removeprefix(prefix) on Python >= 3.9.\n-            key = key[len_prefix:]\n \n             if \"__\" not in key:\n                 # A non-nested key, set directly."
+      }
+    ]
+  },
+  {
+    "commit": "99ce7ed0",
+    "commit_subject": "drop support for Python 3.8 (#5623)",
+    "caller_id": "sym:src/flask/sansio/app.py:App.auto_find_instance_path",
+    "caller_file": "src/flask/sansio/app.py",
+    "caller_name": "App.auto_find_instance_path",
+    "caller_code": "    def auto_find_instance_path(self) -> str:\n        \"\"\"Tries to locate the instance path if it was not provided to the\n        constructor of the application class.  It will basically calculate\n        the path to a folder named ``instance`` next to your main file or\n        the package.\n\n        .. versionadded:: 0.8\n        \"\"\"\n        prefix, package_path = find_package(self.import_name)\n        if prefix is None:\n            return os.path.join(package_path, \"instance\")\n        return os.path.join(prefix, \"var\", f\"{self.name}-instance\")",
+    "changed_callees": [
+      {
+        "callee_id": "sym:src/flask/sansio/scaffold.py:find_package",
+        "callee_name": "find_package",
+        "callee_file": "src/flask/sansio/scaffold.py",
+        "confidence": "exact",
+        "diff": "--- a/src/flask/sansio/scaffold.py:find_package\n+++ b/src/flask/sansio/scaffold.py\n@@ -15,7 +15,7 @@\n     py_prefix = os.path.abspath(sys.prefix)\n \n     # installed to the system\n-    if _path_is_relative_to(pathlib.PurePath(package_path), py_prefix):\n+    if pathlib.PurePath(package_path).is_relative_to(py_prefix):\n         return py_prefix, package_path\n \n     site_parent, site_folder = os.path.split(package_path)"
+      }
+    ]
+  },
+  {
+    "commit": "a20bcff8",
+    "commit_subject": "enable secret key rotation (#5632)",
+    "caller_id": "sym:src/flask/sessions.py:SecureCookieSessionInterface.save_session",
+    "caller_file": "src/flask/sessions.py",
+    "caller_name": "SecureCookieSessionInterface.save_session",
+    "caller_code": "    def save_session(\n        self, app: Flask, session: SessionMixin, response: Response\n    ) -> None:\n        name = self.get_cookie_name(app)\n        domain = self.get_cookie_domain(app)\n        path = self.get_cookie_path(app)\n        secure = self.get_cookie_secure(app)\n        partitioned = self.get_cookie_partitioned(app)\n        samesite = self.get_cookie_samesite(app)\n        httponly = self.get_cookie_httponly(app)\n\n        # Add a \"Vary: Cookie\" header if the session was accessed at all.\n        if session.accessed:\n            response.vary.add(\"Cookie\")\n\n        # If the session is modified to be empty, remove the cookie.\n        # If the session is empty, return without setting the cookie.\n        if not session:\n            if session.modified:\n                response.delete_cookie(\n                    name,\n                    domain=domain,\n                    path=path,\n                    secure=secure,\n                    partitioned=partitioned,\n                    samesite=samesite,\n                    httponly=httponly,\n                )\n                response.vary.add(\"Cookie\")\n\n            return\n\n        if not self.should_set_cookie(app, session):\n            return\n\n        expires = self.get_expiration_time(app, session)\n        val = self.get_signing_serializer(app).dumps(dict(session))  # type: ignore[union-attr]\n        response.set_cookie(\n            name,\n            val,\n            expires=expires,\n            httponly=httponly,\n            domain=domain,\n            path=path,\n            secure=secure,\n            partitioned=partitioned,\n            samesite=samesite,\n        )\n        response.vary.add(\"Cookie\")",
+    "changed_callees": [
+      {
+        "callee_id": "sym:src/flask/sessions.py:SecureCookieSessionInterface.get_signing_serializer",
+        "callee_name": "SecureCookieSessionInterface.get_signing_serializer",
+        "callee_file": "src/flask/sessions.py",
+        "confidence": "exact",
+        "diff": "--- a/src/flask/sessions.py:SecureCookieSessionInterface.get_signing_serializer\n+++ b/src/flask/sessions.py\n@@ -1,12 +1,18 @@\n     def get_signing_serializer(self, app: Flask) -> URLSafeTimedSerializer | None:\n         if not app.secret_key:\n             return None\n-        signer_kwargs = dict(\n-            key_derivation=self.key_derivation, digest_method=self.digest_method\n-        )\n+\n+        keys: list[str | bytes] = [app.secret_key]\n+\n+        if fallbacks := app.config[\"SECRET_KEY_FALLBACKS\"]:\n+            keys.extend(fallbacks)\n+\n         return URLSafeTimedSerializer(\n-            app.secret_key,\n+            keys,  # type: ignore[arg-type]\n             salt=self.salt,\n             serializer=self.serializer,\n-            signer_kwargs=signer_kwargs,\n+            signer_kwargs={\n+                \"key_derivation\": self.key_derivation,\n+                \"digest_method\": self.digest_method,\n+            },\n         )"
+      }
+    ]
+  },
+  {
+    "commit": "a20bcff8",
+    "commit_subject": "enable secret key rotation (#5632)",
+    "caller_id": "sym:src/flask/sessions.py:SecureCookieSessionInterface.open_session",
+    "caller_file": "src/flask/sessions.py",
+    "caller_name": "SecureCookieSessionInterface.open_session",
+    "caller_code": "    def open_session(self, app: Flask, request: Request) -> SecureCookieSession | None:\n        s = self.get_signing_serializer(app)\n        if s is None:\n            return None\n        val = request.cookies.get(self.get_cookie_name(app))\n        if not val:\n            return self.session_class()\n        max_age = int(app.permanent_session_lifetime.total_seconds())\n        try:\n            data = s.loads(val, max_age=max_age)\n            return self.session_class(data)\n        except BadSignature:\n            return self.session_class()",
+    "changed_callees": [
+      {
+        "callee_id": "sym:src/flask/sessions.py:SecureCookieSessionInterface.get_signing_serializer",
+        "callee_name": "SecureCookieSessionInterface.get_signing_serializer",
+        "callee_file": "src/flask/sessions.py",
+        "confidence": "exact",
+        "diff": "--- a/src/flask/sessions.py:SecureCookieSessionInterface.get_signing_serializer\n+++ b/src/flask/sessions.py\n@@ -1,12 +1,18 @@\n     def get_signing_serializer(self, app: Flask) -> URLSafeTimedSerializer | None:\n         if not app.secret_key:\n             return None\n-        signer_kwargs = dict(\n-            key_derivation=self.key_derivation, digest_method=self.digest_method\n-        )\n+\n+        keys: list[str | bytes] = [app.secret_key]\n+\n+        if fallbacks := app.config[\"SECRET_KEY_FALLBACKS\"]:\n+            keys.extend(fallbacks)\n+\n         return URLSafeTimedSerializer(\n-            app.secret_key,\n+            keys,  # type: ignore[arg-type]\n             salt=self.salt,\n             serializer=self.serializer,\n-            signer_kwargs=signer_kwargs,\n+            signer_kwargs={\n+                \"key_derivation\": self.key_derivation,\n+                \"digest_method\": self.digest_method,\n+            },\n         )"
+      }
+    ]
+  },
+  {
+    "commit": "a411a243",
+    "commit_subject": "add back opening session on context push",
+    "caller_id": "sym:src/flask/app.py:Flask.app_context",
+    "caller_file": "src/flask/app.py",
+    "caller_name": "Flask.app_context",
+    "caller_code": "    def app_context(self) -> AppContext:\n        \"\"\"Create an :class:`.AppContext`. When the context is pushed,\n        :data:`.current_app` and :data:`.g` become available.\n\n        A context is automatically pushed when handling each request, and when\n        running any ``flask`` CLI command. Use this as a ``with`` block to\n        manually push a context outside of those situations, such as during\n        setup or testing.\n\n        .. code-block:: python\n\n            with app.app_context():\n                init_db()\n\n        See :doc:`/appcontext`.\n\n        .. versionadded:: 0.9\n        \"\"\"\n        return AppContext(self)",
+    "changed_callees": [
+      {
+        "callee_id": "sym:src/flask/ctx.py:AppContext",
+        "callee_name": "AppContext",
+        "callee_file": "src/flask/ctx.py",
+        "confidence": "exact",
+        "diff": "--- a/src/flask/ctx.py:AppContext\n+++ b/src/flask/ctx.py\n@@ -119,24 +119,29 @@\n \n         return self._request\n \n+    def _get_session(self) -> SessionMixin:\n+        \"\"\"Open the session if it is not already open for this request context.\"\"\"\n+        if self._request is None:\n+            raise RuntimeError(\"There is no request in this context.\")\n+\n+        if self._session is None:\n+            si = self.app.session_interface\n+            self._session = si.open_session(self.app, self.request)\n+\n+            if self._session is None:\n+                self._session = si.make_null_session(self.app)\n+\n+        return self._session\n+\n     @property\n     def session(self) -> SessionMixin:\n         \"\"\"The session object associated with this context. Accessed through\n         :data:`.session`. Only available in request contexts, otherwise raises\n         :exc:`RuntimeError`. Accessing this sets :attr:`.SessionMixin.accessed`.\n         \"\"\"\n-        if self._request is None:\n-            raise RuntimeError(\"There is no request in this context.\")\n-\n-        if self._session is None:\n-            si = self.app.session_interface\n-            self._session = si.open_session(self.app, self.request)\n-\n-            if self._session is None:\n-                self._session = si.make_null_session(self.app)\n-\n-        self._session.accessed = True\n-        return self._session\n+        session = self._get_session()\n+        session.accessed = True\n+        return session\n \n     def match_request(self) -> None:\n         \"\"\"Apply routing to the current request, storing either the matched\n@@ -169,8 +174,15 @@\n         self._cv_token = _cv_app.set(self)\n         appcontext_pushed.send(self.app, _async_wrapper=self.app.ensure_sync)\n \n-        if self._request is not None and self.url_adapter is not None:\n-            self.match_request()\n+        if self._request is not None:\n+            # Open the session at the moment that the request context is available.\n+            # This allows a custom open_session method to use the request context.\n+            self._get_session()\n+\n+            # Match the request URL after loading the session, so that the\n+            # session is available in custom URL converters.\n+            if self.url_adapter is not None:\n+                self.match_request()\n \n     def pop(self, exc: BaseException | None = None) -> None:\n         \"\"\"Pop this context so that it is no longer the active context. Then"
+      }
+    ]
+  },
+  {
+    "commit": "a411a243",
+    "commit_subject": "add back opening session on context push",
+    "caller_id": "sym:src/flask/app.py:Flask.wsgi_app",
+    "caller_file": "src/flask/app.py",
+    "caller_name": "Flask.wsgi_app",
+    "caller_code": "    def wsgi_app(\n        self, environ: WSGIEnvironment, start_response: StartResponse\n    ) -> cabc.Iterable[bytes]:\n        \"\"\"The actual WSGI application. This is not implemented in\n        :meth:`__call__` so that middlewares can be applied without\n        losing a reference to the app object. Instead of doing this::\n\n            app = MyMiddleware(app)\n\n        It's a better idea to do this instead::\n\n            app.wsgi_app = MyMiddleware(app.wsgi_app)\n\n        Then you still have the original application object around and\n        can continue to call methods on it.\n\n        .. versionchanged:: 0.7\n            Teardown events for the request and app contexts are called\n            even if an unhandled error occurs. Other events may not be\n            called depending on when an error occurs during dispatch.\n\n        :param environ: A WSGI environment.\n        :param start_response: A callable accepting a status code,\n            a list of headers, and an optional exception context to\n            start the response.\n        \"\"\"\n        ctx = self.request_context(environ)\n        error: BaseException | None = None\n        try:\n            try:\n                ctx.push()\n                response = self.full_dispatch_request(ctx)\n            except Exception as e:\n                error = e\n                response = self.handle_exception(ctx, e)\n            except:\n                error = sys.exc_info()[1]\n                raise\n            return response(environ, start_response)\n        finally:\n            if \"werkzeug.debug.preserve_context\" in environ:\n                environ[\"werkzeug.debug.preserve_context\"](ctx)\n\n            if (\n                error is not None\n                and self.should_ignore_error is not None\n                and self.should_ignore_error(error)\n            ):\n                error = None\n",
+    "changed_callees": [
+      {
+        "callee_id": "sym:src/flask/ctx.py:AppContext.push",
+        "callee_name": "AppContext.push",
+        "callee_file": "src/flask/ctx.py",
+        "confidence": "heuristic",
+        "diff": "--- a/src/flask/ctx.py:AppContext.push\n+++ b/src/flask/ctx.py\n@@ -18,5 +18,12 @@\n         self._cv_token = _cv_app.set(self)\n         appcontext_pushed.send(self.app, _async_wrapper=self.app.ensure_sync)\n \n-        if self._request is not None and self.url_adapter is not None:\n-            self.match_request()\n+        if self._request is not None:\n+            # Open the session at the moment that the request context is available.\n+            # This allows a custom open_session method to use the request context.\n+            self._get_session()\n+\n+            # Match the request URL after loading the session, so that the\n+            # session is available in custom URL converters.\n+            if self.url_adapter is not None:\n+                self.match_request()"
+      }
+    ]
+  },
+  {
+    "commit": "a411a243",
+    "commit_subject": "add back opening session on context push",
+    "caller_id": "sym:src/flask/ctx.py:AppContext.__enter__",
+    "caller_file": "src/flask/ctx.py",
+    "caller_name": "AppContext.__enter__",
+    "caller_code": "    def __enter__(self) -> te.Self:\n        self.push()\n        return self",
+    "changed_callees": [
+      {
+        "callee_id": "sym:src/flask/ctx.py:AppContext.push",
+        "callee_name": "AppContext.push",
+        "callee_file": "src/flask/ctx.py",
+        "confidence": "exact",
+        "diff": "--- a/src/flask/ctx.py:AppContext.push\n+++ b/src/flask/ctx.py\n@@ -18,5 +18,12 @@\n         self._cv_token = _cv_app.set(self)\n         appcontext_pushed.send(self.app, _async_wrapper=self.app.ensure_sync)\n \n-        if self._request is not None and self.url_adapter is not None:\n-            self.match_request()\n+        if self._request is not None:\n+            # Open the session at the moment that the request context is available.\n+            # This allows a custom open_session method to use the request context.\n+            self._get_session()\n+\n+            # Match the request URL after loading the session, so that the\n+            # session is available in custom URL converters.\n+            if self.url_adapter is not None:\n+                self.match_request()"
+      }
+    ]
+  },
+  {
+    "commit": "a5f97423",
+    "commit_subject": "drop end of life python versions (#5731)",
+    "caller_id": "sym:src/flask/cli.py:FlaskGroup.list_commands",
+    "caller_file": "src/flask/cli.py",
+    "caller_name": "FlaskGroup.list_commands",
+    "caller_code": "    def list_commands(self, ctx: click.Context) -> list[str]:\n        self._load_plugin_commands()\n        # Start with the built-in and plugin commands.\n        rv = set(super().list_commands(ctx))\n        info = ctx.ensure_object(ScriptInfo)\n\n        # Add commands provided by the app, showing an error and\n        # continuing if the app couldn't be loaded.\n        try:\n            rv.update(info.load_app().cli.list_commands(ctx))\n        except NoAppException as e:\n            # When an app couldn't be loaded, show the error message\n            # without the traceback.\n            click.secho(f\"Error: {e.format_message()}\\n\", err=True, fg=\"red\")\n        except Exception:\n            # When any other errors occurred during loading, show the\n            # full traceback.\n            click.secho(f\"{traceback.format_exc()}\\n\", err=True, fg=\"red\")\n\n        return sorted(rv)",
+    "changed_callees": [
+      {
+        "callee_id": "sym:src/flask/cli.py:FlaskGroup._load_plugin_commands",
+        "callee_name": "FlaskGroup._load_plugin_commands",
+        "callee_file": "src/flask/cli.py",
+        "confidence": "exact",
+        "diff": "--- a/src/flask/cli.py:FlaskGroup._load_plugin_commands\n+++ b/src/flask/cli.py\n@@ -2,15 +2,7 @@\n         if self._loaded_plugin_commands:\n             return\n \n-        if sys.version_info >= (3, 10):\n-            from importlib import metadata\n-        else:\n-            # Use a backport on Python < 3.10. We technically have\n-            # importlib.metadata on 3.8+, but the API changed in 3.10,\n-            # so use the backport for consistency.\n-            import importlib_metadata as metadata  # pyright: ignore\n-\n-        for ep in metadata.entry_points(group=\"flask.commands\"):\n+        for ep in importlib.metadata.entry_points(group=\"flask.commands\"):\n             self.add_command(ep.load(), ep.name)\n \n         self._loaded_plugin_commands = True"
+      }
+    ]
+  },
+  {
+    "commit": "a5f97423",
+    "commit_subject": "drop end of life python versions (#5731)",
+    "caller_id": "sym:src/flask/cli.py:FlaskGroup.get_command",
+    "caller_file": "src/flask/cli.py",
+    "caller_name": "FlaskGroup.get_command",
+    "caller_code": "    def get_command(self, ctx: click.Context, name: str) -> click.Command | None:\n        self._load_plugin_commands()\n        # Look up built-in and plugin commands, which should be\n        # available even if the app fails to load.\n        rv = super().get_command(ctx, name)\n\n        if rv is not None:\n            return rv\n\n        info = ctx.ensure_object(ScriptInfo)\n\n        # Look up commands provided by the app, showing an error and\n        # continuing if the app couldn't be loaded.\n        try:\n            app = info.load_app()\n        except NoAppException as e:\n            click.secho(f\"Error: {e.format_message()}\\n\", err=True, fg=\"red\")\n            return None\n\n        # Push an app context for the loaded app unless it is already\n        # active somehow. This makes the context available to parameter\n        # and command callbacks without needing @with_appcontext.\n        if not current_app or current_app._get_current_object() is not app:  # type: ignore[attr-defined]\n            ctx.with_resource(app.app_context())\n\n        return app.cli.get_command(ctx, name)",
+    "changed_callees": [
+      {
+        "callee_id": "sym:src/flask/cli.py:FlaskGroup._load_plugin_commands",
+        "callee_name": "FlaskGroup._load_plugin_commands",
+        "callee_file": "src/flask/cli.py",
+        "confidence": "exact",
+        "diff": "--- a/src/flask/cli.py:FlaskGroup._load_plugin_commands\n+++ b/src/flask/cli.py\n@@ -2,15 +2,7 @@\n         if self._loaded_plugin_commands:\n             return\n \n-        if sys.version_info >= (3, 10):\n-            from importlib import metadata\n-        else:\n-            # Use a backport on Python < 3.10. We technically have\n-            # importlib.metadata on 3.8+, but the API changed in 3.10,\n-            # so use the backport for consistency.\n-            import importlib_metadata as metadata  # pyright: ignore\n-\n-        for ep in metadata.entry_points(group=\"flask.commands\"):\n+        for ep in importlib.metadata.entry_points(group=\"flask.commands\"):\n             self.add_command(ep.load(), ep.name)\n \n         self._loaded_plugin_commands = True"
+      }
+    ]
+  },
+  {
+    "commit": "a5f97423",
+    "commit_subject": "drop end of life python versions (#5731)",
+    "caller_id": "sym:tests/test_cli.py:TestRoutes.invoke",
+    "caller_file": "tests/test_cli.py",
+    "caller_name": "TestRoutes.invoke",
+    "caller_code": "    def invoke(self, app, runner):\n        cli = FlaskGroup(create_app=lambda: app)\n        return partial(runner.invoke, cli)",
+    "changed_callees": [
+      {
+        "callee_id": "sym:src/flask/cli.py:FlaskGroup",
+        "callee_name": "FlaskGroup",
+        "callee_file": "src/flask/cli.py",
+        "confidence": "exact",
+        "diff": "--- a/src/flask/cli.py:FlaskGroup\n+++ b/src/flask/cli.py\n@@ -71,15 +71,7 @@\n         if self._loaded_plugin_commands:\n             return\n \n-        if sys.version_info >= (3, 10):\n-            from importlib import metadata\n-        else:\n-            # Use a backport on Python < 3.10. We technically have\n-            # importlib.metadata on 3.8+, but the API changed in 3.10,\n-            # so use the backport for consistency.\n-            import importlib_metadata as metadata  # pyright: ignore\n-\n-        for ep in metadata.entry_points(group=\"flask.commands\"):\n+        for ep in importlib.metadata.entry_points(group=\"flask.commands\"):\n             self.add_command(ep.load(), ep.name)\n \n         self._loaded_plugin_commands = True"
+      }
+    ]
+  },
+  {
+    "commit": "adf36367",
+    "commit_subject": "merge app and request context (#5812)",
+    "caller_id": "sym:tests/test_basic.py:test_trapping_of_all_http_exceptions.fail",
+    "caller_file": "tests/test_basic.py",
+    "caller_name": "test_trapping_of_all_http_exceptions.fail",
+    "caller_code": "    def fail():\n        flask.abort(404)",
+    "changed_callees": [
+      {
+        "callee_id": "sym:src/flask/helpers.py:abort",
+        "callee_name": "abort",
+        "callee_file": "src/flask/helpers.py",
+        "confidence": "heuristic",
+        "diff": "--- a/src/flask/helpers.py:abort\n+++ b/src/flask/helpers.py\n@@ -15,7 +15,7 @@\n         Calls ``current_app.aborter`` if available instead of always\n         using Werkzeug's default ``abort``.\n     \"\"\"\n-    if current_app:\n-        current_app.aborter(code, *args, **kwargs)\n+    if (ctx := _cv_app.get(None)) is not None:\n+        ctx.app.aborter(code, *args, **kwargs)\n \n     _wz_abort(code, *args, **kwargs)"
+      }
+    ]
+  },
+  {
+    "commit": "adf36367",
+    "commit_subject": "merge app and request context (#5812)",
+    "caller_id": "sym:src/flask/app.py:Flask.__call__",
+    "caller_file": "src/flask/app.py",
+    "caller_name": "Flask.__call__",
+    "caller_code": "    def __call__(\n        self, environ: WSGIEnvironment, start_response: StartResponse\n    ) -> cabc.Iterable[bytes]:\n        \"\"\"The WSGI server calls the Flask application object as the\n        WSGI application. This calls :meth:`wsgi_app`, which can be\n        wrapped to apply middleware.\n        \"\"\"\n        return self.wsgi_app(environ, start_response)",
+    "changed_callees": [
+      {
+        "callee_id": "sym:src/flask/app.py:Flask.wsgi_app",
+        "callee_name": "Flask.wsgi_app",
+        "callee_file": "src/flask/app.py",
+        "confidence": "exact",
+        "diff": "--- a/src/flask/app.py:Flask.wsgi_app\n+++ b/src/flask/app.py\n@@ -18,7 +18,6 @@\n             Teardown events for the request and app contexts are called\n             even if an unhandled error occurs. Other events may not be\n             called depending on when an error occurs during dispatch.\n-            See :ref:`callbacks-and-errors`.\n \n         :param environ: A WSGI environment.\n         :param start_response: A callable accepting a status code,\n@@ -41,7 +40,6 @@\n         finally:\n             if \"werkzeug.debug.preserve_context\" in environ:\n                 environ[\"werkzeug.debug.preserve_context\"](_cv_app.get())\n-                environ[\"werkzeug.debug.preserve_context\"](_cv_request.get())\n \n             if error is not None and self.should_ignore_error(error):\n                 error = None"
+      }
+    ]
+  },
+  {
+    "commit": "adf36367",
+    "commit_subject": "merge app and request context (#5812)",
+    "caller_id": "sym:src/flask/app.py:Flask.app_context",
+    "caller_file": "src/flask/app.py",
+    "caller_name": "Flask.app_context",
+    "caller_code": "    def app_context(self) -> AppContext:\n        \"\"\"Create an :class:`.AppContext`. When the context is pushed,\n        :data:`.current_app` and :data:`.g` become available.\n\n        A context is automatically pushed when handling each request, and when\n        running any ``flask`` CLI command. Use this as a ``with`` block to\n        manually push a context outside of those situations, such as during\n        setup or testing.\n\n        .. code-block:: python\n\n            with app.app_context():\n                init_db()\n\n        See :doc:`/appcontext`.\n\n        .. versionadded:: 0.9\n        \"\"\"\n        return AppContext(self)",
+    "changed_callees": [
+      {
+        "callee_id": "sym:src/flask/ctx.py:AppContext",
+        "callee_name": "AppContext",
+        "callee_file": "src/flask/ctx.py",
+        "confidence": "exact",
+        "diff": "--- a/src/flask/ctx.py:AppContext\n+++ b/src/flask/ctx.py\n@@ -1,47 +1,243 @@\n class AppContext:\n-    \"\"\"The app context contains application-specific information. An app\n-    context is created and pushed at the beginning of each request if\n-    one is not already active. An app context is also pushed when\n-    running CLI commands.\n+    \"\"\"An app context contains information about an app, and about the request\n+    when handling a request. A context is pushed at the beginning of each\n+    request and CLI command, and popped at the end. The context is referred to\n+    as a \"request context\" if it has request information, and an \"app context\"\n+    if not.\n+\n+    Do not use this class directly. Use :meth:`.Flask.app_context` to create an\n+    app context if needed during setup, and :meth:`.Flask.test_request_context`\n+    to create a request context if needed during tests.\n+\n+    When the context is popped, it will evaluate all the teardown functions\n+    registered with :meth:`~flask.Flask.teardown_request` (if handling a\n+    request) then :meth:`.Flask.teardown_appcontext`.\n+\n+    When using the interactive debugger, the context will be restored so\n+    ``request`` is still accessible. Similarly, the test client can preserve the\n+    context after the request ends. However, teardown functions may already have\n+    closed some resources such as database connections, and will run again when\n+    the restored context is popped.\n+\n+    :param app: The application this context represents.\n+    :param request: The request data this context represents.\n+    :param session: The session data this context represents. If not given,\n+        loaded from the request on first access.\n+\n+    .. versionchanged:: 3.2\n+        Merged with ``RequestContext``. The ``RequestContext`` alias will be\n+        removed in Flask 4.0.\n+\n+    .. versionchanged:: 3.2\n+        A combined app and request context is pushed for every request and CLI\n+        command, rather than trying to detect if an app context is already\n+        pushed.\n+\n+    .. versionchanged:: 3.2\n+        The session is loaded the first time it is accessed, rather than when\n+        the context is pushed.\n     \"\"\"\n \n-    def __init__(self, app: Flask) -> None:\n+    def __init__(\n+        self,\n+        app: Flask,\n+        *,\n+        request: Request | None = None,\n+        session: SessionMixin | None = None,\n+    ) -> None:\n         self.app = app\n-        self.url_adapter = app.create_url_adapter(None)\n+        \"\"\"The application represented by this context. Accessed through\n+        :data:`.current_app`.\n+        \"\"\"\n+\n         self.g: _AppCtxGlobals = app.app_ctx_globals_class()\n-        self._cv_tokens: list[contextvars.Token[AppContext]] = []\n+        \"\"\"The global data for this context. Accessed through :data:`.g`.\"\"\"\n+\n+        self.url_adapter: MapAdapter | None = None\n+        \"\"\"The URL adapter bound to the request, or the app if not in a request.\n+        May be ``None`` if binding failed.\n+        \"\"\"\n+\n+        self._request: Request | None = request\n+        self._session: SessionMixin | None = session\n+        self._flashes: list[tuple[str, str]] | None = None\n+        self._after_request_functions: list[ft.AfterRequestCallable[t.Any]] = []\n+\n+        try:\n+            self.url_adapter = app.create_url_adapter(self._request)\n+        except HTTPException as e:\n+            if self._request is not None:\n+                self._request.routing_exception = e"
+      }
+    ]
+  },
+  {
+    "commit": "b78b5a21",
+    "commit_subject": "Merge branch 'stable'",
+    "caller_id": "sym:src/flask/testing.py:FlaskClient._request_from_builder_args",
+    "caller_file": "src/flask/testing.py",
+    "caller_name": "FlaskClient._request_from_builder_args",
+    "caller_code": "    def _request_from_builder_args(\n        self, args: tuple[t.Any, ...], kwargs: dict[str, t.Any]\n    ) -> BaseRequest:\n        kwargs[\"environ_base\"] = self._copy_environ(kwargs.get(\"environ_base\", {}))\n        builder = EnvironBuilder(self.application, *args, **kwargs)\n\n        try:\n            return builder.get_request()\n        finally:\n            builder.close()",
+    "changed_callees": [
+      {
+        "callee_id": "sym:src/flask/testing.py:EnvironBuilder",
+        "callee_name": "EnvironBuilder",
+        "callee_file": "src/flask/testing.py",
+        "confidence": "exact",
+        "diff": "--- a/src/flask/testing.py:EnvironBuilder\n+++ b/src/flask/testing.py\n@@ -32,9 +32,9 @@\n     ) -> None:\n         assert not (base_url or subdomain or url_scheme) or (\n             base_url is not None\n-        ) != bool(\n-            subdomain or url_scheme\n-        ), 'Cannot pass \"subdomain\" or \"url_scheme\" with \"base_url\".'\n+        ) != bool(subdomain or url_scheme), (\n+            'Cannot pass \"subdomain\" or \"url_scheme\" with \"base_url\".'\n+        )\n \n         if base_url is None:\n             http_host = app.config.get(\"SERVER_NAME\") or \"localhost\""
+      }
+    ]
+  },
+  {
+    "commit": "b78b5a21",
+    "commit_subject": "Merge branch 'stable'",
+    "caller_id": "sym:src/flask/app.py:Flask.test_request_context",
+    "caller_file": "src/flask/app.py",
+    "caller_name": "Flask.test_request_context",
+    "caller_code": "    def test_request_context(self, *args: t.Any, **kwargs: t.Any) -> RequestContext:\n        \"\"\"Create a :class:`~flask.ctx.RequestContext` for a WSGI\n        environment created from the given values. This is mostly useful\n        during testing, where you may want to run a function that uses\n        request data without dispatching a full request.\n\n        See :doc:`/reqcontext`.\n\n        Use a ``with`` block to push the context, which will make\n        :data:`request` point at the request for the created\n        environment. ::\n\n            with app.test_request_context(...):\n                generate_report()\n\n        When using the shell, it may be easier to push and pop the\n        context manually to avoid indentation. ::\n\n            ctx = app.test_request_context(...)\n            ctx.push()\n            ...\n            ctx.pop()\n\n        Takes the same arguments as Werkzeug's\n        :class:`~werkzeug.test.EnvironBuilder`, with some defaults from\n        the application. See the linked Werkzeug docs for most of the\n        available arguments. Flask-specific behavior is listed here.\n\n        :param path: URL path being requested.\n        :param base_url: Base URL where the app is being served, which\n            ``path`` is relative to. If not given, built from\n            :data:`PREFERRED_URL_SCHEME`, ``subdomain``,\n            :data:`SERVER_NAME`, and :data:`APPLICATION_ROOT`.\n        :param subdomain: Subdomain name to append to\n            :data:`SERVER_NAME`.\n        :param url_scheme: Scheme to use instead of\n            :data:`PREFERRED_URL_SCHEME`.\n        :param data: The request body, either as a string or a dict of\n            form keys and values.\n        :param json: If given, this is serialized as JSON and passed as\n            ``data``. Also defaults ``content_type`` to\n            ``application/json``.\n        :param args: other positional arguments passed to\n            :class:`~werkzeug.test.EnvironBuilder`.\n        :param kwargs: other keyword arguments passed to\n            :class:`~werkzeug.test.EnvironBuilder`.\n        \"\"\"\n        from .testing import EnvironBuilder\n\n        builder = EnvironBuilder(self, *args, **kwargs)",
+    "changed_callees": [
+      {
+        "callee_id": "sym:src/flask/testing.py:EnvironBuilder",
+        "callee_name": "EnvironBuilder",
+        "callee_file": "src/flask/testing.py",
+        "confidence": "exact",
+        "diff": "--- a/src/flask/testing.py:EnvironBuilder\n+++ b/src/flask/testing.py\n@@ -32,9 +32,9 @@\n     ) -> None:\n         assert not (base_url or subdomain or url_scheme) or (\n             base_url is not None\n-        ) != bool(\n-            subdomain or url_scheme\n-        ), 'Cannot pass \"subdomain\" or \"url_scheme\" with \"base_url\".'\n+        ) != bool(subdomain or url_scheme), (\n+            'Cannot pass \"subdomain\" or \"url_scheme\" with \"base_url\".'\n+        )\n \n         if base_url is None:\n             http_host = app.config.get(\"SERVER_NAME\") or \"localhost\""
+      }
+    ]
+  },
+  {
+    "commit": "b78b5a21",
+    "commit_subject": "Merge branch 'stable'",
+    "caller_id": "sym:src/flask/cli.py:FlaskGroup.__init__",
+    "caller_file": "src/flask/cli.py",
+    "caller_name": "FlaskGroup.__init__",
+    "caller_code": "    def __init__(\n        self,\n        add_default_commands: bool = True,\n        create_app: t.Callable[..., Flask] | None = None,\n        add_version_option: bool = True,\n        load_dotenv: bool = True,\n        set_debug_flag: bool = True,\n        **extra: t.Any,\n    ) -> None:\n        params: list[click.Parameter] = list(extra.pop(\"params\", None) or ())\n        # Processing is done with option callbacks instead of a group\n        # callback. This allows users to make a custom group callback\n        # without losing the behavior. --env-file must come first so\n        # that it is eagerly evaluated before --app.\n        params.extend((_env_file_option, _app_option, _debug_option))\n\n        if add_version_option:\n            params.append(version_option)\n\n        if \"context_settings\" not in extra:\n            extra[\"context_settings\"] = {}\n\n        extra[\"context_settings\"].setdefault(\"auto_envvar_prefix\", \"FLASK\")\n\n        super().__init__(params=params, **extra)\n\n        self.create_app = create_app\n        self.load_dotenv = load_dotenv\n        self.set_debug_flag = set_debug_flag\n\n        if add_default_commands:\n            self.add_command(run_command)\n            self.add_command(shell_command)\n            self.add_command(routes_command)\n\n        self._loaded_plugin_commands = False",
+    "changed_callees": [
+      {
+        "callee_id": "sym:src/flask/app.py:Flask.__init__",
+        "callee_name": "Flask.__init__",
+        "callee_file": "src/flask/app.py",
+        "confidence": "heuristic",
+        "diff": "--- a/src/flask/app.py:Flask.__init__\n+++ b/src/flask/app.py\n@@ -40,9 +40,9 @@\n         # For one, it might be created while the server is running (e.g. during\n         # development). Also, Google App Engine stores static files somewhere\n         if self.has_static_folder:\n-            assert (\n-                bool(static_host) == host_matching\n-            ), \"Invalid static_host/host_matching combination\"\n+            assert bool(static_host) == host_matching, (\n+                \"Invalid static_host/host_matching combination\"\n+            )\n             # Use a weakref to avoid creating a reference cycle between the app\n             # and the view function (see #3761).\n             self_ref = weakref.ref(self)"
+      }
+    ]
+  },
+  {
+    "commit": "c34d6e81",
+    "commit_subject": "all teardown callbacks are called despite errors (#5928)",
+    "caller_id": "sym:src/flask/ctx.py:AppContext.__exit__",
+    "caller_file": "src/flask/ctx.py",
+    "caller_name": "AppContext.__exit__",
+    "caller_code": "    def __exit__(\n        self,\n        exc_type: type[BaseException] | None,\n        exc_value: BaseException | None,\n        tb: TracebackType | None,\n    ) -> None:\n        self.pop(exc_value)",
+    "changed_callees": [
+      {
+        "callee_id": "sym:src/flask/ctx.py:AppContext.pop",
+        "callee_name": "AppContext.pop",
+        "callee_file": "src/flask/ctx.py",
+        "confidence": "exact",
+        "diff": "--- a/src/flask/ctx.py:AppContext.pop\n+++ b/src/flask/ctx.py\n@@ -38,12 +38,22 @@\n         if self._push_count > 0:\n             return\n \n-        try:\n-            if self._request is not None:\n+        collect_errors = _CollectErrors()\n+\n+        if self._request is not None:\n+            with collect_errors:\n                 self.app.do_teardown_request(self, exc)\n+\n+            with collect_errors:\n                 self._request.close()\n-        finally:\n+\n+        with collect_errors:\n             self.app.do_teardown_appcontext(self, exc)\n-            _cv_app.reset(self._cv_token)\n-            self._cv_token = None\n+\n+        _cv_app.reset(self._cv_token)\n+        self._cv_token = None\n+\n+        with collect_errors:\n             appcontext_popped.send(self.app, _async_wrapper=self.app.ensure_sync)\n+\n+        collect_errors.raise_any(\"Errors during context teardown\")"
+      }
+    ]
+  },
+  {
+    "commit": "c34d6e81",
+    "commit_subject": "all teardown callbacks are called despite errors (#5928)",
+    "caller_id": "sym:src/flask/app.py:Flask.app_context",
+    "caller_file": "src/flask/app.py",
+    "caller_name": "Flask.app_context",
+    "caller_code": "    def app_context(self) -> AppContext:\n        \"\"\"Create an :class:`.AppContext`. When the context is pushed,\n        :data:`.current_app` and :data:`.g` become available.\n\n        A context is automatically pushed when handling each request, and when\n        running any ``flask`` CLI command. Use this as a ``with`` block to\n        manually push a context outside of those situations, such as during\n        setup or testing.\n\n        .. code-block:: python\n\n            with app.app_context():\n                init_db()\n\n        See :doc:`/appcontext`.\n\n        .. versionadded:: 0.9\n        \"\"\"\n        return AppContext(self)",
+    "changed_callees": [
+      {
+        "callee_id": "sym:src/flask/ctx.py:AppContext",
+        "callee_name": "AppContext",
+        "callee_file": "src/flask/ctx.py",
+        "confidence": "exact",
+        "diff": "--- a/src/flask/ctx.py:AppContext\n+++ b/src/flask/ctx.py\n@@ -224,15 +224,25 @@\n         if self._push_count > 0:\n             return\n \n-        try:\n-            if self._request is not None:\n+        collect_errors = _CollectErrors()\n+\n+        if self._request is not None:\n+            with collect_errors:\n                 self.app.do_teardown_request(self, exc)\n+\n+            with collect_errors:\n                 self._request.close()\n-        finally:\n+\n+        with collect_errors:\n             self.app.do_teardown_appcontext(self, exc)\n-            _cv_app.reset(self._cv_token)\n-            self._cv_token = None\n+\n+        _cv_app.reset(self._cv_token)\n+        self._cv_token = None\n+\n+        with collect_errors:\n             appcontext_popped.send(self.app, _async_wrapper=self.app.ensure_sync)\n+\n+        collect_errors.raise_any(\"Errors during context teardown\")\n \n     def __enter__(self) -> te.Self:\n         self.push()"
+      }
+    ]
+  },
+  {
+    "commit": "daca74d9",
+    "commit_subject": "Merge branch 'stable'",
+    "caller_id": "sym:tests/test_reqctx.py:test_session_dynamic_cookie_name.get",
+    "caller_file": "tests/test_reqctx.py",
+    "caller_name": "test_session_dynamic_cookie_name.get",
+    "caller_code": "    def get():\n        v = flask.session.get(\"value\", \"None\")\n        return v",
+    "changed_callees": [
+      {
+        "callee_id": "sym:src/flask/sessions.py:SecureCookieSession.get",
+        "callee_name": "SecureCookieSession.get",
+        "callee_file": "src/flask/sessions.py",
+        "confidence": "heuristic",
+        "diff": "--- a/src/flask/sessions.py:SecureCookieSession.get\n+++ b/DELETED\n@@ -1,3 +0,0 @@\n-    def get(self, key: str, default: t.Any = None) -> t.Any:\n-        self.accessed = True\n-        return super().get(key, default)"
+      }
+    ]
+  },
+  {
+    "commit": "daca74d9",
+    "commit_subject": "Merge branch 'stable'",
+    "caller_id": "sym:src/flask/app.py:Flask.finalize_request",
+    "caller_file": "src/flask/app.py",
+    "caller_name": "Flask.finalize_request",
+    "caller_code": "    def finalize_request(\n        self,\n        ctx: AppContext,\n        rv: ft.ResponseReturnValue | HTTPException,\n        from_error_handler: bool = False,\n    ) -> Response:\n        \"\"\"Given the return value from a view function this finalizes\n        the request by converting it into a response and invoking the\n        postprocessing functions.  This is invoked for both normal\n        request dispatching as well as error handlers.\n\n        Because this means that it might be called as a result of a\n        failure a special safe mode is available which can be enabled\n        with the `from_error_handler` flag.  If enabled, failures in\n        response processing will be logged and otherwise ignored.\n\n        :internal:\n        \"\"\"\n        response = self.make_response(rv)\n        try:\n            response = self.process_response(ctx, response)\n            request_finished.send(\n                self, _async_wrapper=self.ensure_sync, response=response\n            )\n        except Exception:\n            if not from_error_handler:\n                raise\n            self.logger.exception(\n                \"Request finalizing failed with an error while handling an error\"\n            )\n        return response",
+    "changed_callees": [
+      {
+        "callee_id": "sym:src/flask/app.py:Flask.process_response",
+        "callee_name": "Flask.process_response",
+        "callee_file": "src/flask/app.py",
+        "confidence": "exact",
+        "diff": "--- a/src/flask/app.py:Flask.process_response\n+++ b/src/flask/app.py\n@@ -19,7 +19,7 @@\n                 for func in reversed(self.after_request_funcs[name]):\n                     response = self.ensure_sync(func)(response)\n \n-        if not self.session_interface.is_null_session(ctx.session):\n-            self.session_interface.save_session(self, ctx.session, response)\n+        if not self.session_interface.is_null_session(ctx._session):\n+            self.session_interface.save_session(self, ctx._session, response)\n \n         return response"
+      }
+    ]
+  },
+  {
+    "commit": "daca74d9",
+    "commit_subject": "Merge branch 'stable'",
+    "caller_id": "sym:tests/test_reqctx.py:TestGreenletContextCopying.test_greenlet_context_copying_api.index.g",
+    "caller_file": "tests/test_reqctx.py",
+    "caller_name": "TestGreenletContextCopying.test_greenlet_context_copying_api.index.g",
+    "caller_code": "            def g():\n                assert flask.request\n                assert flask.current_app == app\n                assert flask.request.path == \"/\"\n                assert flask.request.args[\"foo\"] == \"bar\"\n                assert flask.session.get(\"fizz\") == \"buzz\"\n                return 42",
+    "changed_callees": [
+      {
+        "callee_id": "sym:src/flask/sessions.py:SecureCookieSession.get",
+        "callee_name": "SecureCookieSession.get",
+        "callee_file": "src/flask/sessions.py",
+        "confidence": "heuristic",
+        "diff": "--- a/src/flask/sessions.py:SecureCookieSession.get\n+++ b/DELETED\n@@ -1,3 +0,0 @@\n-    def get(self, key: str, default: t.Any = None) -> t.Any:\n-        self.accessed = True\n-        return super().get(key, default)"
+      }
+    ]
+  },
+  {
+    "commit": "e7e53807",
+    "commit_subject": "Merge branch 'stable'",
+    "caller_id": "sym:src/flask/sessions.py:SecureCookieSessionInterface.open_session",
+    "caller_file": "src/flask/sessions.py",
+    "caller_name": "SecureCookieSessionInterface.open_session",
+    "caller_code": "    def open_session(self, app: Flask, request: Request) -> SecureCookieSession | None:\n        s = self.get_signing_serializer(app)\n        if s is None:\n            return None\n        val = request.cookies.get(self.get_cookie_name(app))\n        if not val:\n            return self.session_class()\n        max_age = int(app.permanent_session_lifetime.total_seconds())\n        try:\n            data = s.loads(val, max_age=max_age)\n            return self.session_class(data)\n        except BadSignature:\n            return self.session_class()",
+    "changed_callees": [
+      {
+        "callee_id": "sym:src/flask/sessions.py:SecureCookieSessionInterface.get_signing_serializer",
+        "callee_name": "SecureCookieSessionInterface.get_signing_serializer",
+        "callee_file": "src/flask/sessions.py",
+        "confidence": "exact",
+        "diff": "--- a/src/flask/sessions.py:SecureCookieSessionInterface.get_signing_serializer\n+++ b/src/flask/sessions.py\n@@ -2,11 +2,12 @@\n         if not app.secret_key:\n             return None\n \n-        keys: list[str | bytes] = [app.secret_key]\n+        keys: list[str | bytes] = []\n \n         if fallbacks := app.config[\"SECRET_KEY_FALLBACKS\"]:\n             keys.extend(fallbacks)\n \n+        keys.append(app.secret_key)  # itsdangerous expects current key at top\n         return URLSafeTimedSerializer(\n             keys,  # type: ignore[arg-type]\n             salt=self.salt,"
+      }
+    ]
+  },
+  {
+    "commit": "e7e53807",
+    "commit_subject": "Merge branch 'stable'",
+    "caller_id": "sym:src/flask/app.py:Flask",
+    "caller_file": "src/flask/app.py",
+    "caller_name": "Flask",
+    "caller_code": "class Flask(App):\n    \"\"\"The flask object implements a WSGI application and acts as the central\n    object.  It is passed the name of the module or package of the\n    application.  Once it is created it will act as a central registry for\n    the view functions, the URL rules, template configuration and much more.\n\n    The name of the package is used to resolve resources from inside the\n    package or the folder the module is contained in depending on if the\n    package parameter resolves to an actual python package (a folder with\n    an :file:`__init__.py` file inside) or a standard module (just a ``.py`` file).\n\n    For more information about resource loading, see :func:`open_resource`.\n\n    Usually you create a :class:`Flask` instance in your main module or\n    in the :file:`__init__.py` file of your package like this::\n\n        from flask import Flask\n        app = Flask(__name__)\n\n    .. admonition:: About the First Parameter\n\n        The idea of the first parameter is to give Flask an idea of what\n        belongs to your application.  This name is used to find resources\n        on the filesystem, can be used by extensions to improve debugging\n        information and a lot more.\n\n        So it's important what you provide there.  If you are using a single\n        module, `__name__` is always the correct value.  If you however are\n        using a package, it's usually recommended to hardcode the name of\n        your package there.\n\n        For example if your application is defined in :file:`yourapplication/app.py`\n        you should create it with one of the two versions below::\n\n            app = Flask('yourapplication')\n            app = Flask(__name__.split('.')[0])\n\n        Why is that?  The application will work even with `__name__`, thanks\n        to how resources are looked up.  However it will make debugging more\n        painful.  Certain extensions can make assumptions based on the\n        import name of your application.  For example the Flask-SQLAlchemy\n        extension will look for the code in your application that triggered\n        an SQL query in debug mode.  If the import name is not properly set\n        up, that debugging information is lost.  (For example it would only\n        pick up SQL queries in `yourapplication.app` and not\n        `yourapplication.views.frontend`)\n\n    .. versionadded:: 0.7\n       The `static_url_path`, `static_folder`, and `template_folder`\n       parameters were added.",
+    "changed_callees": [
+      {
+        "callee_id": "sym:src/flask/sessions.py:SecureCookieSessionInterface",
+        "callee_name": "SecureCookieSessionInterface",
+        "callee_file": "src/flask/sessions.py",
+        "confidence": "exact",
+        "diff": "--- a/src/flask/sessions.py:SecureCookieSessionInterface\n+++ b/src/flask/sessions.py\n@@ -21,11 +21,12 @@\n         if not app.secret_key:\n             return None\n \n-        keys: list[str | bytes] = [app.secret_key]\n+        keys: list[str | bytes] = []\n \n         if fallbacks := app.config[\"SECRET_KEY_FALLBACKS\"]:\n             keys.extend(fallbacks)\n \n+        keys.append(app.secret_key)  # itsdangerous expects current key at top\n         return URLSafeTimedSerializer(\n             keys,  # type: ignore[arg-type]\n             salt=self.salt,"
+      }
+    ]
+  },
+  {
+    "commit": "e7e53807",
+    "commit_subject": "Merge branch 'stable'",
+    "caller_id": "sym:src/flask/sessions.py:SecureCookieSessionInterface.save_session",
+    "caller_file": "src/flask/sessions.py",
+    "caller_name": "SecureCookieSessionInterface.save_session",
+    "caller_code": "    def save_session(\n        self, app: Flask, session: SessionMixin, response: Response\n    ) -> None:\n        name = self.get_cookie_name(app)\n        domain = self.get_cookie_domain(app)\n        path = self.get_cookie_path(app)\n        secure = self.get_cookie_secure(app)\n        partitioned = self.get_cookie_partitioned(app)\n        samesite = self.get_cookie_samesite(app)\n        httponly = self.get_cookie_httponly(app)\n\n        # Add a \"Vary: Cookie\" header if the session was accessed at all.\n        if session.accessed:\n            response.vary.add(\"Cookie\")\n\n        # If the session is modified to be empty, remove the cookie.\n        # If the session is empty, return without setting the cookie.\n        if not session:\n            if session.modified:\n                response.delete_cookie(\n                    name,\n                    domain=domain,\n                    path=path,\n                    secure=secure,\n                    partitioned=partitioned,\n                    samesite=samesite,\n                    httponly=httponly,\n                )\n                response.vary.add(\"Cookie\")\n\n            return\n\n        if not self.should_set_cookie(app, session):\n            return\n\n        expires = self.get_expiration_time(app, session)\n        val = self.get_signing_serializer(app).dumps(dict(session))  # type: ignore[union-attr]\n        response.set_cookie(\n            name,\n            val,\n            expires=expires,\n            httponly=httponly,\n            domain=domain,\n            path=path,\n            secure=secure,\n            partitioned=partitioned,\n            samesite=samesite,\n        )\n        response.vary.add(\"Cookie\")",
+    "changed_callees": [
+      {
+        "callee_id": "sym:src/flask/sessions.py:SecureCookieSessionInterface.get_signing_serializer",
+        "callee_name": "SecureCookieSessionInterface.get_signing_serializer",
+        "callee_file": "src/flask/sessions.py",
+        "confidence": "exact",
+        "diff": "--- a/src/flask/sessions.py:SecureCookieSessionInterface.get_signing_serializer\n+++ b/src/flask/sessions.py\n@@ -2,11 +2,12 @@\n         if not app.secret_key:\n             return None\n \n-        keys: list[str | bytes] = [app.secret_key]\n+        keys: list[str | bytes] = []\n \n         if fallbacks := app.config[\"SECRET_KEY_FALLBACKS\"]:\n             keys.extend(fallbacks)\n \n+        keys.append(app.secret_key)  # itsdangerous expects current key at top\n         return URLSafeTimedSerializer(\n             keys,  # type: ignore[arg-type]\n             salt=self.salt,"
+      }
+    ]
+  },
+  {
+    "commit": "e8b91cd3",
+    "commit_subject": "fix pyright type errors (#5620)",
+    "caller_id": "sym:src/flask/app.py:Flask.test_request_context",
+    "caller_file": "src/flask/app.py",
+    "caller_name": "Flask.test_request_context",
+    "caller_code": "    def test_request_context(self, *args: t.Any, **kwargs: t.Any) -> RequestContext:\n        \"\"\"Create a :class:`~flask.ctx.RequestContext` for a WSGI\n        environment created from the given values. This is mostly useful\n        during testing, where you may want to run a function that uses\n        request data without dispatching a full request.\n\n        See :doc:`/reqcontext`.\n\n        Use a ``with`` block to push the context, which will make\n        :data:`request` point at the request for the created\n        environment. ::\n\n            with app.test_request_context(...):\n                generate_report()\n\n        When using the shell, it may be easier to push and pop the\n        context manually to avoid indentation. ::\n\n            ctx = app.test_request_context(...)\n            ctx.push()\n            ...\n            ctx.pop()\n\n        Takes the same arguments as Werkzeug's\n        :class:`~werkzeug.test.EnvironBuilder`, with some defaults from\n        the application. See the linked Werkzeug docs for most of the\n        available arguments. Flask-specific behavior is listed here.\n\n        :param path: URL path being requested.\n        :param base_url: Base URL where the app is being served, which\n            ``path`` is relative to. If not given, built from\n            :data:`PREFERRED_URL_SCHEME`, ``subdomain``,\n            :data:`SERVER_NAME`, and :data:`APPLICATION_ROOT`.\n        :param subdomain: Subdomain name to append to\n            :data:`SERVER_NAME`.\n        :param url_scheme: Scheme to use instead of\n            :data:`PREFERRED_URL_SCHEME`.\n        :param data: The request body, either as a string or a dict of\n            form keys and values.\n        :param json: If given, this is serialized as JSON and passed as\n            ``data``. Also defaults ``content_type`` to\n            ``application/json``.\n        :param args: other positional arguments passed to\n            :class:`~werkzeug.test.EnvironBuilder`.\n        :param kwargs: other keyword arguments passed to\n            :class:`~werkzeug.test.EnvironBuilder`.\n        \"\"\"\n        from .testing import EnvironBuilder\n\n        builder = EnvironBuilder(self, *args, **kwargs)",
+    "changed_callees": [
+      {
+        "callee_id": "sym:src/flask/testing.py:EnvironBuilder",
+        "callee_name": "EnvironBuilder",
+        "callee_file": "src/flask/testing.py",
+        "confidence": "exact",
+        "diff": "--- a/src/flask/testing.py:EnvironBuilder\n+++ b/src/flask/testing.py\n@@ -54,8 +54,7 @@\n             path = url.path\n \n             if url.query:\n-                sep = b\"?\" if isinstance(url.query, bytes) else \"?\"\n-                path += sep + url.query\n+                path = f\"{path}?{url.query}\"\n \n         self.app = app\n         super().__init__(path, base_url, *args, **kwargs)"
+      }
+    ]
+  },
+  {
+    "commit": "e8b91cd3",
+    "commit_subject": "fix pyright type errors (#5620)",
+    "caller_id": "sym:src/flask/testing.py:FlaskCliRunner.invoke",
+    "caller_file": "src/flask/testing.py",
+    "caller_name": "FlaskCliRunner.invoke",
+    "caller_code": "    def invoke(  # type: ignore\n        self, cli: t.Any = None, args: t.Any = None, **kwargs: t.Any\n    ) -> t.Any:\n        \"\"\"Invokes a CLI command in an isolated environment. See\n        :meth:`CliRunner.invoke <click.testing.CliRunner.invoke>` for\n        full method documentation. See :ref:`testing-cli` for examples.\n\n        If the ``obj`` argument is not given, passes an instance of\n        :class:`~flask.cli.ScriptInfo` that knows how to load the Flask\n        app being tested.\n\n        :param cli: Command object to invoke. Default is the app's\n            :attr:`~flask.app.Flask.cli` group.\n        :param args: List of strings to invoke the command with.\n\n        :return: a :class:`~click.testing.Result` object.\n        \"\"\"\n        if cli is None:\n            cli = self.app.cli\n\n        if \"obj\" not in kwargs:\n            kwargs[\"obj\"] = ScriptInfo(create_app=lambda: self.app)\n\n        return super().invoke(cli, args, **kwargs)",
+    "changed_callees": [
+      {
+        "callee_id": "sym:src/flask/cli.py:ScriptInfo",
+        "callee_name": "ScriptInfo",
+        "callee_file": "src/flask/cli.py",
+        "confidence": "exact",
+        "diff": "--- a/src/flask/cli.py:ScriptInfo\n+++ b/src/flask/cli.py\n@@ -31,9 +31,9 @@\n         \"\"\"\n         if self._loaded_app is not None:\n             return self._loaded_app\n-\n+        app: Flask | None = None\n         if self.create_app is not None:\n-            app: Flask | None = self.create_app()\n+            app = self.create_app()\n         else:\n             if self.app_import_path:\n                 path, name = ("
+      }
+    ]
+  },
+  {
+    "commit": "e8b91cd3",
+    "commit_subject": "fix pyright type errors (#5620)",
+    "caller_id": "sym:src/flask/cli.py:FlaskGroup.list_commands",
+    "caller_file": "src/flask/cli.py",
+    "caller_name": "FlaskGroup.list_commands",
+    "caller_code": "    def list_commands(self, ctx: click.Context) -> list[str]:\n        self._load_plugin_commands()\n        # Start with the built-in and plugin commands.\n        rv = set(super().list_commands(ctx))\n        info = ctx.ensure_object(ScriptInfo)\n\n        # Add commands provided by the app, showing an error and\n        # continuing if the app couldn't be loaded.\n        try:\n            rv.update(info.load_app().cli.list_commands(ctx))\n        except NoAppException as e:\n            # When an app couldn't be loaded, show the error message\n            # without the traceback.\n            click.secho(f\"Error: {e.format_message()}\\n\", err=True, fg=\"red\")\n        except Exception:\n            # When any other errors occurred during loading, show the\n            # full traceback.\n            click.secho(f\"{traceback.format_exc()}\\n\", err=True, fg=\"red\")\n\n        return sorted(rv)",
+    "changed_callees": [
+      {
+        "callee_id": "sym:src/flask/cli.py:ScriptInfo.load_app",
+        "callee_name": "ScriptInfo.load_app",
+        "callee_file": "src/flask/cli.py",
+        "confidence": "heuristic",
+        "diff": "--- a/src/flask/cli.py:ScriptInfo.load_app\n+++ b/src/flask/cli.py\n@@ -5,9 +5,9 @@\n         \"\"\"\n         if self._loaded_app is not None:\n             return self._loaded_app\n-\n+        app: Flask | None = None\n         if self.create_app is not None:\n-            app: Flask | None = self.create_app()\n+            app = self.create_app()\n         else:\n             if self.app_import_path:\n                 path, name = ("
+      }
+    ]
+  },
+  {
+    "commit": "f2ef7a55",
+    "commit_subject": "werkzeug 3.2 compat",
+    "caller_id": "sym:tests/type_check/typing_app_decorators.py:after_async",
+    "caller_file": "tests/type_check/typing_app_decorators.py",
+    "caller_name": "after_async",
+    "caller_code": "async def after_async(response: Response) -> Response:\n    return Response()",
+    "changed_callees": [
+      {
+        "callee_id": "sym:src/flask/wrappers.py:Response",
+        "callee_name": "Response",
+        "callee_file": "src/flask/wrappers.py",
+        "confidence": "heuristic",
+        "diff": "--- a/src/flask/wrappers.py:Response\n+++ b/src/flask/wrappers.py\n@@ -20,8 +20,6 @@\n \n     json_module = json\n \n-    autocorrect_location_header = False\n-\n     @property\n     def max_cookie_size(self) -> int:  # type: ignore\n         \"\"\"Read-only view of the :data:`MAX_COOKIE_SIZE` config key."
+      }
+    ]
+  },
+  {
+    "commit": "f2ef7a55",
+    "commit_subject": "werkzeug 3.2 compat",
+    "caller_id": "sym:tests/test_views.py:test_implicit_head.Index.get",
+    "caller_file": "tests/test_views.py",
+    "caller_name": "test_implicit_head.Index.get",
+    "caller_code": "        def get(self):\n            return flask.Response(\"Blub\", headers={\"X-Method\": flask.request.method})",
+    "changed_callees": [
+      {
+        "callee_id": "sym:src/flask/wrappers.py:Response",
+        "callee_name": "Response",
+        "callee_file": "src/flask/wrappers.py",
+        "confidence": "heuristic",
+        "diff": "--- a/src/flask/wrappers.py:Response\n+++ b/src/flask/wrappers.py\n@@ -20,8 +20,6 @@\n \n     json_module = json\n \n-    autocorrect_location_header = False\n-\n     @property\n     def max_cookie_size(self) -> int:  # type: ignore\n         \"\"\"Read-only view of the :data:`MAX_COOKIE_SIZE` config key."
+      }
+    ]
+  },
+  {
+    "commit": "f2ef7a55",
+    "commit_subject": "werkzeug 3.2 compat",
+    "caller_id": "sym:tests/test_helpers.py:TestStreaming.test_stream_keeps_session.index",
+    "caller_file": "tests/test_helpers.py",
+    "caller_name": "TestStreaming.test_stream_keeps_session.index",
+    "caller_code": "        def index():\n            flask.session[\"test\"] = \"flask\"\n\n            @flask.stream_with_context\n            def gen():\n                yield flask.session[\"test\"]\n\n            return flask.Response(gen())",
+    "changed_callees": [
+      {
+        "callee_id": "sym:src/flask/wrappers.py:Response",
+        "callee_name": "Response",
+        "callee_file": "src/flask/wrappers.py",
+        "confidence": "heuristic",
+        "diff": "--- a/src/flask/wrappers.py:Response\n+++ b/src/flask/wrappers.py\n@@ -20,8 +20,6 @@\n \n     json_module = json\n \n-    autocorrect_location_header = False\n-\n     @property\n     def max_cookie_size(self) -> int:  # type: ignore\n         \"\"\"Read-only view of the :data:`MAX_COOKIE_SIZE` config key."
+      }
+    ]
+  }
+]

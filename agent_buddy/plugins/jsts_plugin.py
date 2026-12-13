@@ -45,6 +45,24 @@ def _node_text(node: tree_sitter.Node, source: bytes) -> str:
     return source[node.start_byte : node.end_byte].decode("utf-8", errors="replace")
 
 
+def _normalized_ast_hash(node: tree_sitter.Node, source: bytes) -> str:
+    """Hash concatenated leaf-token bytes, skipping comments."""
+    tokens: list[bytes] = []
+    stack = [node]
+    while stack:
+        cur = stack.pop()
+        if cur.type == "comment":
+            continue
+        if cur.child_count == 0:
+            tok = source[cur.start_byte : cur.end_byte].strip()
+            if tok:
+                tokens.append(tok)
+        else:
+            for ch in reversed(cur.children):
+                stack.append(ch)
+    return sha256_bytes(b" ".join(tokens))
+
+
 def _extract_signature(node: tree_sitter.Node, source: bytes) -> str:
     body = node.child_by_field_name("body")
     end_byte = body.start_byte if body is not None else node.end_byte
@@ -147,7 +165,7 @@ class JavaScriptTypeScriptPlugin(LanguagePlugin):
                         signature=_extract_signature(child, source),
                         start_line=start_line,
                         end_line=end_line,
-                        content_hash=sha256_bytes(source[child.start_byte : child.end_byte]),
+                        content_hash=_normalized_ast_hash(child, source),
                         parent_node_id=current_owner_id,
                     )
                 )
@@ -176,7 +194,7 @@ class JavaScriptTypeScriptPlugin(LanguagePlugin):
                         signature=_extract_signature(child, source),
                         start_line=start_line,
                         end_line=end_line,
-                        content_hash=sha256_bytes(source[child.start_byte : child.end_byte]),
+                        content_hash=_normalized_ast_hash(child, source),
                         parent_node_id=current_owner_id,
                     )
                 )
@@ -205,7 +223,7 @@ class JavaScriptTypeScriptPlugin(LanguagePlugin):
                         signature=_extract_signature(child, source),
                         start_line=start_line,
                         end_line=end_line,
-                        content_hash=sha256_bytes(source[child.start_byte : child.end_byte]),
+                        content_hash=_normalized_ast_hash(child, source),
                         parent_node_id=current_owner_id,
                     )
                 )
@@ -263,7 +281,7 @@ class JavaScriptTypeScriptPlugin(LanguagePlugin):
                         signature=f"{name} = {_extract_signature(val_node, source)}",
                         start_line=start_line,
                         end_line=end_line,
-                        content_hash=sha256_bytes(source[decl.start_byte : decl.end_byte]),
+                        content_hash=_normalized_ast_hash(decl, source),
                         parent_node_id=current_owner_id,
                     )
                 )
