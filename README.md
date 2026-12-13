@@ -125,9 +125,9 @@ Measured on `Agent_Agent`, `pallets/flask`, and `typescript-eslint` (`budget=400
 
 | Repository | Files | Symbols | Tests | Edges | Full index | Throughput | No-op incremental | Retrieval median | DB size |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `Agent_Agent` | 31 | 171 | 18 | 2,213 | 0.073s | 424.7 files/s | 2.27ms | 8.81ms | 1.19 MB |
-| `pallets/flask` | 83 | 1,225 | 397 | 6,233 | 0.182s | 456.0 files/s | 6.88ms | 41.95ms | 3.27 MB |
-| `typescript-eslint` | 2,882 | 29,557 | 1,000 | 156,595 | 7.833s | 367.9 files/s | 212.12ms | 2,064.81ms | 143.79 MB |
+| `Agent_Agent` | 31 | 172 | 18 | 2,243 | 0.074s | 418.9 files/s | 2.30ms | 6.03ms | 1.21 MB |
+| `pallets/flask` | 83 | 1,225 | 397 | 6,233 | 0.177s | 468.9 files/s | 6.23ms | 19.00ms | 3.27 MB |
+| `typescript-eslint` | 2,882 | 29,557 | 1,000 | 156,595 | 7.658s | 376.3 files/s | 212.29ms | 227.90ms | 143.79 MB |
 
 ## Notebook, CI & Phase Logs
 

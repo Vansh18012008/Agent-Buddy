@@ -17,6 +17,7 @@ _STOPWORDS = frozenset(
         "a", "an", "the", "in", "on", "at", "to", "for", "of", "and", "or",
         "is", "are", "be", "with", "that", "this", "it", "from", "by", "as",
         "if", "only", "when", "add", "fix", "test", "update", "change", "check",
+        "no", "not", "do", "so", "up", "my", "we", "us", "use", "using",
     }
 )
 
@@ -165,35 +166,53 @@ class ContextRetriever:
             for tok in tokens:
                 if tok == node["name"].lower():
                     score += 4.0
-                elif tok in hay_name:
+                elif len(tok) >= 3 and tok in hay_name:
                     score += 2.0
-                elif tok in hay_sig:
+                elif len(tok) >= 3 and tok in hay_sig:
                     score += 1.0
             for nt in notes_by_target.get(nid, []):
                 nt_low = nt["text"].lower()
                 for tok in tokens:
-                    if tok in nt_low:
+                    if len(tok) >= 3 and tok in nt_low:
                         score += 1.5
             if score > 0:
                 seeds[nid] = score
 
-        # 2. Build weighted adjacency for PPR & collect uncertainty counts
+        # Keep top 50 highest-scoring seeds to prevent dilution on huge monorepos
+        if len(seeds) > 50:
+            seeds = dict(sorted(seeds.items(), key=lambda kv: kv[1], reverse=True)[:50])
+
+        # 2. Build 2-hop weighted subgraph around seeds for fast PPR
         adj: dict[str, list[tuple[str, float]]] = defaultdict(list)
         unknown_edges_total = 0
-        edge_rows = conn.execute(
-            "SELECT source_id, target_id, kind, confidence, target_raw FROM edges"
-        ).fetchall()
-        for er in edge_rows:
-            conf = er["confidence"]
-            if conf == Confidence.UNKNOWN.value or er["target_id"] is None:
-                unknown_edges_total += 1
-                continue
-            w = 1.0 if conf == Confidence.EXACT.value else 0.5
-            if er["kind"] in {"calls", "tests"}:
-                w *= 1.2
-            src, dst = er["source_id"], er["target_id"]
-            adj[src].append((dst, w))
-            adj[dst].append((src, w * 0.7))
+        if seeds:
+            seed_ids = list(seeds.keys())
+            hop1: set[str] = set(seed_ids)
+            ph1 = ",".join("?" for _ in seed_ids)
+            for er in conn.execute(
+                f"SELECT source_id, target_id FROM edges WHERE confidence != 'unknown' AND target_id IS NOT NULL AND (source_id IN ({ph1}) OR target_id IN ({ph1}))",
+                seed_ids + seed_ids,
+            ).fetchall():
+                hop1.add(er["source_id"])
+                hop1.add(er["target_id"])
+
+            hop_list = list(hop1)
+            ph2 = ",".join("?" for _ in hop_list)
+            edge_rows = conn.execute(
+                f"SELECT source_id, target_id, kind, confidence FROM edges WHERE source_id IN ({ph2}) OR target_id IN ({ph2})",
+                hop_list + hop_list,
+            ).fetchall()
+            for er in edge_rows:
+                conf = er["confidence"]
+                if conf == Confidence.UNKNOWN.value or er["target_id"] is None:
+                    unknown_edges_total += 1
+                    continue
+                w = 1.0 if conf == Confidence.EXACT.value else 0.5
+                if er["kind"] in {"calls", "tests"}:
+                    w *= 1.2
+                src, dst = er["source_id"], er["target_id"]
+                adj[src].append((dst, w))
+                adj[dst].append((src, w * 0.7))
 
         ppr = personalized_pagerank(adj, seeds) if seeds else {}
 
@@ -367,7 +386,7 @@ class ContextRetriever:
             "related_tests": related_tests,
             "code_snippets": code_snippets,
             "omitted_count": len(omitted),
-            "omitted": omitted[:20],
+            "omitted": omitted[:5],
             "uncertainty": {
                 "unknown_or_dynamic_edges": unknown_edges_total,
                 "files_with_syntax_errors": syntax_err_files[:10],
