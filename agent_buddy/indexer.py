@@ -18,6 +18,7 @@ from agent_buddy.models import (
 )
 from agent_buddy.notes import NoteManager
 from agent_buddy.plugins.base import LanguagePlugin
+from agent_buddy.plugins.go_plugin import GoPlugin
 from agent_buddy.plugins.jsts_plugin import JavaScriptTypeScriptPlugin
 from agent_buddy.plugins.python_plugin import PythonPlugin
 from agent_buddy.store import GraphStore
@@ -67,7 +68,7 @@ class CodeIndexer:
         exclude_dirs: Iterable[str] | None = None,
     ) -> None:
         self.plugins: list[LanguagePlugin] = list(
-            plugins or [PythonPlugin(), JavaScriptTypeScriptPlugin()]
+            plugins or [PythonPlugin(), JavaScriptTypeScriptPlugin(), GoPlugin()]
         )
         self._ext_map: dict[str, LanguagePlugin] = {}
         for plugin in self.plugins:

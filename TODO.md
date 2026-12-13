@@ -161,6 +161,24 @@ These are planning estimates, not commitments; revisit them after the baseline a
 - [x] Publish results with limitations and reproducible task definitions; consider a paper only if the evaluation supports a clear contribution. (Published in [README.md](README.md), [PHASE_ZERO.md](PHASE_ZERO.md), and [PHASE_FOUR.md](PHASE_FOUR.md).)
 - [x] Consider additional language plugins or a graph viewer only after the initial Python and TypeScript workflow is useful and measured. (Explicitly deferred in [PHASE_SIX.md](PHASE_SIX.md) based on Phase 4 findings.)
 
+### Phase 7: Cross-Session Resumed-Memory Evaluation
+
+- [x] Build a resumed-session benchmark harness that pre-populates session notes and decisions across tasks, introduces controlled code drift (`stale` and caller `check` states), and compares `plain` vs. `agent_buddy` on resumed tasks. (`benchmarks/phase7/run_resumed_eval.py`, verified `--dry-run`)
+- [x] Measure total tokens, tokens before first edit, elapsed time, note hit/refresh rate, and test pass rate. (Live pair recorded in [PHASE_SEVEN.md](PHASE_SEVEN.md).)
+- [x] Document findings in [PHASE_SEVEN.md](PHASE_SEVEN.md).
+
+### Phase 8: Additional Language Plugins & Graph Viewer
+
+- [x] Add a third Tree-sitter language plugin (e.g., Go or JSON/TOML/YAML config mapping; start with Go) through the shared `LanguagePlugin` interface. (`agent_buddy/plugins/go_plugin.py`)
+- [x] Add a lightweight local HTTP graph viewer (`agent-buddy view <db>`) serving an interactive HTML/JSON view of nodes, edges, notes, and freshness status. (`agent_buddy/viewer.py`)
+- [x] Add focused tests for the new plugin and graph viewer API. (`tests/test_go_plugin_and_viewer.py`)
+
+### Phase 9: Live Multi-Worker Scheduling Benchmark
+
+- [x] Add a reproducible scheduling benchmark runner (`benchmarks/phase9/run_schedule_bench.py`) comparing sequential (`max_workers=1`) vs. graph-scheduled (`max_workers>=2`) execution using `AsyncTaskScheduler` and `AntigravityAdapter` / configurable adapters.
+- [x] Gate live multi-worker `agy` runs on explicit concurrency/quota approval while providing a deterministic dry-run/local-adapter mode for CI.
+- [x] Document results and limitations in [PHASE_NINE.md](PHASE_NINE.md).
+
 ## Proposed Data Model
 
 | Node | Core fields | Relationships |

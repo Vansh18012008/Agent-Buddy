@@ -14,6 +14,7 @@ from agent_buddy.models import NoteStatus
 from agent_buddy.notes import NoteManager
 from agent_buddy.retrieval import ContextRetriever
 from agent_buddy.store import GraphStore
+from agent_buddy.viewer import serve_viewer
 
 
 def _default_db_path(repo_root: Path) -> Path:
@@ -85,6 +86,11 @@ def main(argv: list[str] | None = None) -> int:
     p_srv.add_argument("repo", type=Path, help="Repository root path")
     p_srv.add_argument("--db", type=Path, default=None, help="SQLite DB path")
 
+    p_view = sub.add_parser("view", help="Serve the local HTTP graph viewer.")
+    p_view.add_argument("db", type=Path, help="SQLite DB path")
+    p_view.add_argument("--host", default="127.0.0.1", help="Bind host")
+    p_view.add_argument("--port", type=int, default=8765, help="Bind port")
+
     args = parser.parse_args(argv)
 
     if args.command == "index":
@@ -107,6 +113,10 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "serve":
         serve_stdio(repo_root=args.repo, db_path=args.db)
+        return 0
+
+    if args.command == "view":
+        serve_viewer(db_path=args.db, host=args.host, port=args.port)
         return 0
 
     if args.command == "context":
@@ -138,6 +148,10 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "serve":
         serve_stdio(repo_root=args.repo, db_path=args.db)
+        return 0
+
+    if args.command == "view":
+        serve_viewer(db_path=args.db, host=args.host, port=args.port)
         return 0
 
     if args.command == "context":
