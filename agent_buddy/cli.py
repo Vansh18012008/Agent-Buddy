@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 from agent_buddy.config import load_config
-from agent_buddy.docs_guard import check_docs, doc_suggest, doc_sync, format_report
+from agent_buddy.docs_guard import check_docs, doc_fix, doc_suggest, doc_sync, format_report
 from agent_buddy.indexer import CodeIndexer
 from agent_buddy.mcp_server import serve_stdio
 from agent_buddy.models import NoteStatus
@@ -98,6 +98,7 @@ def main(argv: list[str] | None = None) -> int:
     p_dsync = sub.add_parser("doc-sync", help="Index repo and write/update .agent-buddy-lock.json.")
     p_dsync.add_argument("repo", type=Path, help="Repository root path")
     p_dsync.add_argument("--db", type=Path, default=None, help="SQLite DB path")
+    p_dsync.add_argument("--implicit", action="store_true", help="Also lock unambiguous backticked symbols without HTML comments")
 
     p_cdocs = sub.add_parser("check-docs", help="Check anchored docs (CLAUDE.md, AGENTS.md) for staleness.")
     p_cdocs.add_argument("repo", type=Path, help="Repository root path")
@@ -105,10 +106,18 @@ def main(argv: list[str] | None = None) -> int:
     p_cdocs.add_argument("--base", dest="base_ref", default=None, help="Git base ref for PR diff checks (e.g., origin/main)")
     p_cdocs.add_argument("--format", dest="fmt", choices=["text", "json", "github"], default="text", help="Output format")
     p_cdocs.add_argument("--strict", action="store_true", help="Exit 1 on caller check warnings too")
+    p_cdocs.add_argument("--implicit", action="store_true", help="Also check unambiguous backticked symbols without HTML comments")
 
     p_dsugg = sub.add_parser("doc-suggest", help="Suggest <!-- agent-buddy: ... --> anchors for markdown docs.")
     p_dsugg.add_argument("repo", type=Path, help="Repository root path")
     p_dsugg.add_argument("--db", type=Path, default=None, help="SQLite DB path")
+    p_dsugg.add_argument("--apply", action="store_true", help="Automatically insert suggested anchor comments into markdown files")
+    p_dsugg.add_argument("--dry-run", action="store_true", help="Preview anchor insertions as a unified diff without writing")
+
+    p_dfix = sub.add_parser("doc-fix", help="Rewrite moved symbol anchors in markdown docs and re-sync lockfile.")
+    p_dfix.add_argument("repo", type=Path, help="Repository root path")
+    p_dfix.add_argument("--db", type=Path, default=None, help="SQLite DB path")
+    p_dfix.add_argument("--dry-run", action="store_true", help="Preview anchor rewrites without writing")
 
     p_hook = sub.add_parser("install-hook", help="Install a .git/hooks/pre-push hook running check-docs.")
     p_hook.add_argument("repo", type=Path, help="Repository root path")
@@ -128,7 +137,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "doc-sync":
-        res = doc_sync(repo_root=args.repo, db_path=args.db)
+        res = doc_sync(repo_root=args.repo, db_path=args.db, implicit=args.implicit)
         print(json.dumps(res, indent=2))
         return 0
 
@@ -138,13 +147,30 @@ def main(argv: list[str] | None = None) -> int:
             db_path=args.db,
             base_ref=args.base_ref,
             strict=True if args.strict else None,
+            implicit=args.implicit,
         )
         print(format_report(rep, fmt=args.fmt))
         return rep.exit_code
 
     if args.command == "doc-suggest":
-        suggs = doc_suggest(repo_root=args.repo, db_path=args.db)
-        print(json.dumps(suggs, indent=2))
+        suggs = doc_suggest(
+            repo_root=args.repo,
+            db_path=args.db,
+            apply=args.apply,
+            dry_run=args.dry_run,
+        )
+        if args.dry_run and isinstance(suggs, dict) and suggs.get("diff"):
+            print(suggs["diff"])
+        else:
+            print(json.dumps(suggs, indent=2))
+        return 0
+
+    if args.command == "doc-fix":
+        res = doc_fix(repo_root=args.repo, db_path=args.db, dry_run=args.dry_run)
+        if args.dry_run and res.get("diff"):
+            print(res["diff"])
+        else:
+            print(json.dumps(res, indent=2))
         return 0
 
     if args.command == "install-hook":

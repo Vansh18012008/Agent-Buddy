@@ -247,3 +247,52 @@ def test_class_anchor_callee_hashes_inline_triple_backticks_and_small_repo_mcp(t
 
     # install-hook on missing directory returns 2 cleanly
     assert cli_main(["install-hook", str(tmp_path / "missing_dir")]) == 2
+
+
+def test_signature_mode_doc_suggest_apply_doc_fix_and_implicit_mode(tmp_path: Path) -> None:
+    from agent_buddy.cli import main as cli_main
+    from agent_buddy.docs_guard import doc_fix
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    auth = repo / "auth.py"
+    auth.write_text("def verify_token(tok: str) -> bool:\n    return bool(tok)\n", encoding="utf-8")
+    claude = repo / "CLAUDE.md"
+    claude.write_text("# Docs\n- `verify_token` checks auth.\n", encoding="utf-8")
+    _init_git_repo(repo)
+    subprocess.run(["git", "add", "."], cwd=repo, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=repo, check=True)
+
+    # 1. Implicit mode: zero HTML comments needed
+    assert cli_main(["doc-sync", str(repo), "--implicit"]) == 0
+    assert cli_main(["check-docs", str(repo), "--implicit"]) == 0
+    auth.write_text("def verify_token(tok: str) -> bool:\n    return len(tok) > 3\n", encoding="utf-8")
+    assert cli_main(["check-docs", str(repo), "--implicit"]) == 1
+
+    # 2. doc-suggest --dry-run and --apply
+    dry = doc_suggest(repo, dry_run=True)
+    assert isinstance(dry, dict) and dry["applied"] is False and "<!-- agent-buddy: sym:auth.py:verify_token -->" in dry["diff"]
+    assert "<!-- agent-buddy:" not in claude.read_text(encoding="utf-8")
+    assert cli_main(["doc-suggest", str(repo), "--apply"]) == 0
+    assert "<!-- agent-buddy: sym:auth.py:verify_token -->" in claude.read_text(encoding="utf-8")
+
+    # 3. ?mode=signature ignores body edits, catches signature edits
+    claude.write_text(
+        "# Docs\n<!-- agent-buddy: sym:auth.py:verify_token?mode=signature -->\n- `verify_token` checks auth.\n",
+        encoding="utf-8",
+    )
+    doc_sync(repo)
+    auth.write_text("def verify_token(tok: str) -> bool:\n    return len(tok) > 99\n", encoding="utf-8")
+    assert check_docs(repo).counts["fresh"] == 1
+    auth.write_text("def verify_token(tok: str, strict: bool = True) -> bool:\n    return len(tok) > 99\n", encoding="utf-8")
+    assert check_docs(repo).counts["stale"] == 1
+    doc_sync(repo)
+
+    # 4. doc-fix rewrites moved symbol anchor (preserving ?mode=signature) and re-syncs
+    (repo / "tokens.py").write_text(auth.read_text(encoding="utf-8"), encoding="utf-8")
+    auth.unlink()
+    assert check_docs(repo).counts["deleted_target"] == 1
+    fix_res = doc_fix(repo)
+    assert fix_res["fixed_anchors"] == 1
+    assert "sym:tokens.py:verify_token?mode=signature" in claude.read_text(encoding="utf-8")
+    assert check_docs(repo).counts["fresh"] == 1
