@@ -73,6 +73,8 @@ class NoteManager:
         agent_name: str | None = None,
         session_id: str | None = None,
     ) -> NoteRecord:
+        if not text or not text.strip():
+            raise ValueError("Note text must not be empty")
         target_hash, file_path = self._get_target_info(target_id)
         now = time.time()
         note_id = f"note:{uuid.uuid4().hex[:12]}"
@@ -130,6 +132,8 @@ class NoteManager:
         agent_name: str | None = None,
         session_id: str | None = None,
     ) -> DecisionRecord:
+        if not choice or not choice.strip():
+            raise ValueError("Decision choice must not be empty")
         target_hash, file_path = self._get_target_info(target_id)
         now = time.time()
         dec_id = f"dec:{uuid.uuid4().hex[:12]}"
@@ -232,6 +236,10 @@ class NoteManager:
         note = self.get_note(note_id)
         if note is None:
             raise ValueError(f"Note not found: {note_id}")
+        if note.status == NoteStatus.SUPERSEDED:
+            raise ValueError(f"Cannot refresh superseded note: {note_id}")
+        if new_text is not None and not new_text.strip():
+            raise ValueError("Note text must not be empty")
         current_hash, _ = self._get_target_info(note.target_id)
         now = time.time()
         text = new_text if new_text is not None else note.text
@@ -259,6 +267,8 @@ class NoteManager:
         old_note = self.get_note(old_note_id)
         if old_note is None:
             raise ValueError(f"Note not found: {old_note_id}")
+        if old_note.status == NoteStatus.SUPERSEDED:
+            raise ValueError(f"Note is already superseded: {old_note_id}")
         new_note = self.save_note(
             old_note.target_id,
             new_text,

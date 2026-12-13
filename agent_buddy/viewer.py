@@ -40,16 +40,19 @@ _INDEX_HTML = """<!doctype html>
   </div>
   <script>
     let DATA = { nodes: [], notes: [], decisions: [], stats: {} };
+    function esc(s) {
+      return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
     function render() {
       const q = document.getElementById('q').value.toLowerCase();
       const k = document.getElementById('kind').value;
       const nodes = DATA.nodes.filter(n => (!k || n.kind === k) && (!q || (n.qualified_name + ' ' + n.file_path).toLowerCase().includes(q))).slice(0, 200);
       document.getElementById('nodes').innerHTML = nodes.map(n =>
-        `<div class="row"><span class="badge">${n.kind}</span><b>${n.qualified_name}</b> <small>${n.file_path}${n.start_line ? ':' + n.start_line : ''}</small></div>`
+        `<div class="row"><span class="badge">${esc(n.kind)}</span><b>${esc(n.qualified_name)}</b> <small>${esc(n.file_path)}${n.start_line ? ':' + esc(n.start_line) : ''}</small></div>`
       ).join('');
       const notes = DATA.notes.filter(n => !q || (n.text + ' ' + n.target_id).toLowerCase().includes(q));
       document.getElementById('notes').innerHTML = notes.map(n =>
-        `<div class="row"><span class="badge ${n.status}">${n.status}</span><b>${n.target_id}</b><div>${n.text}</div></div>`
+        `<div class="row"><span class="badge ${esc(n.status)}">${esc(n.status)}</span><b>${esc(n.target_id)}</b><div>${esc(n.text)}</div></div>`
       ).join('');
     }
     fetch('/api/graph').then(r => r.json()).then(d => {
@@ -100,6 +103,14 @@ def create_viewer_server(db_path: Path, host: str = "127.0.0.1", port: int = 876
             if self.path == "/api/graph":
                 body = json.dumps(build_graph_payload(resolved)).encode("utf-8")
                 self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            if self.path.startswith("/api/"):
+                body = json.dumps({"error": "Not found"}).encode("utf-8")
+                self.send_response(404)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()

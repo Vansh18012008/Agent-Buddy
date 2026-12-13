@@ -196,7 +196,7 @@ class ContextRetriever:
                 hop1.add(er["source_id"])
                 hop1.add(er["target_id"])
 
-            hop_list = list(hop1)
+            hop_list = list(hop1)[:400]
             ph2 = ",".join("?" for _ in hop_list)
             edge_rows = conn.execute(
                 f"SELECT source_id, target_id, kind, confidence FROM edges WHERE source_id IN ({ph2}) OR target_id IN ({ph2})",

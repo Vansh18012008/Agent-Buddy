@@ -127,12 +127,17 @@ def critical_path_depths(tasks: list[ScheduledTask]) -> dict[str, int]:
                 dependents[dep].append(t.id)
 
     memo: dict[str, int] = {}
+    visiting: set[str] = set()
 
     def depth(tid: str) -> int:
         if tid in memo:
             return memo[tid]
+        if tid in visiting:
+            raise ValueError(f"Dependency cycle detected involving task '{tid}'")
+        visiting.add(tid)
         children = dependents.get(tid, [])
         d = 0 if not children else 1 + max(depth(c) for c in children)
+        visiting.remove(tid)
         memo[tid] = d
         return d
 
