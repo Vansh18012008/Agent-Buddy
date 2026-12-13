@@ -9,7 +9,7 @@ Agent Buddy builds a multi-language Tree-sitter property graph in SQLite (**Pyth
 ```text
 agent_buddy/
   models.py              # Shared File, Symbol, Test, Note, Decision, Edge types
-  store.py               # SQLite typed graph store (schema_version=3, incremental ops)
+  store.py               # SQLite typed graph store (schema_version=4, incremental ops)
   indexer.py             # Directory walker, exclusions, full + incremental indexing, linking
   notes.py               # Note & Decision manager, hash staleness, caller 'check' flagging
   retrieval.py           # Personalized PageRank context(task, budget) engine (MCP-free)

@@ -444,7 +444,7 @@ class JavaScriptTypeScriptPlugin(LanguagePlugin):
                 else:
                     owner_for_body = current_owner_id
                 for arg in named_args[1:]:
-                    self._walk(arg, source, rel_path, is_test_file, new_scope, owner_for_body, result)
+                    self._visit_node(arg, source, rel_path, is_test_file, new_scope, owner_for_body, result)
                 return
 
         if callee_raw == "require" and args_node is not None:
@@ -498,6 +498,7 @@ class JavaScriptTypeScriptPlugin(LanguagePlugin):
                     target_raw=callee_raw,
                 )
             )
+            self._visit_node(fn_node, source, rel_path, is_test_file, scope_names, current_owner_id, result)
 
         if args_node is not None:
             self._walk(args_node, source, rel_path, is_test_file, scope_names, current_owner_id, result)

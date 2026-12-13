@@ -189,12 +189,27 @@ class GraphStore:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self.conn = sqlite3.connect(str(self.db_path), timeout=30.0, check_same_thread=check_same_thread)
         self.conn.row_factory = sqlite3.Row
-        self.conn.execute("PRAGMA journal_mode=WAL;")
-        self.conn.execute("PRAGMA synchronous=NORMAL;")
-        self.conn.execute("PRAGMA busy_timeout=5000;")
-        self.conn.executescript(SCHEMA_SQL)
-        self._migrate_schema()
-        self._init_metadata()
+        try:
+            self.conn.execute("PRAGMA journal_mode=WAL;")
+            self.conn.execute("PRAGMA synchronous=NORMAL;")
+            self.conn.execute("PRAGMA busy_timeout=5000;")
+            has_meta = self.conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'metadata'"
+            ).fetchone()
+            if has_meta is not None:
+                row = self.conn.execute(
+                    "SELECT value FROM metadata WHERE key = 'schema_version'"
+                ).fetchone()
+                if row is not None and int(row["value"]) > SCHEMA_VERSION:
+                    raise RuntimeError(
+                        f"Database schema_version {row['value']} is newer than supported {SCHEMA_VERSION}"
+                    )
+            self.conn.executescript(SCHEMA_SQL)
+            self._migrate_schema()
+            self._init_metadata()
+        except Exception:
+            self.conn.close()
+            raise
 
     def _migrate_schema(self) -> None:
         self.conn.execute("CREATE INDEX IF NOT EXISTS idx_nodes_name_nocase ON nodes(name COLLATE NOCASE)")
@@ -249,7 +264,7 @@ class GraphStore:
                     _fts_field(r["name"] or ""),
                     _fts_field(r["qualified_name"] or ""),
                     r["file_path"] or "",
-                    r["signature"] or "",
+                    _fts_field(r["signature"] or ""),
                 )
                 for r in rows
             ],
@@ -397,7 +412,13 @@ class GraphStore:
                 )
             )
             fts_rows.append(
-                (sym.node_id, _fts_field(sym.name), _fts_field(sym.qualified_name), sym.file_path, sym.signature)
+                (
+                    sym.node_id,
+                    _fts_field(sym.name),
+                    _fts_field(sym.qualified_name),
+                    sym.file_path,
+                    _fts_field(sym.signature),
+                )
             )
         for tst in result.tests:
             node_rows.append(
@@ -513,32 +534,6 @@ class GraphStore:
             (str(time.time()),),
         )
         self.conn.commit()
-
-    def _rebuild_fts(self) -> None:
-        """Rebuild nodes_fts and fts_map from nodes with CamelCase/snake_case expansion."""
-        self.conn.execute("DELETE FROM nodes_fts")
-        self.conn.execute("DELETE FROM fts_map")
-        rows = self.conn.execute(
-            "SELECT id, name, qualified_name, file_path, signature FROM nodes WHERE kind IN ('File', 'Symbol', 'Test')"
-        ).fetchall()
-        if not rows:
-            return
-        self.conn.executemany(
-            "INSERT INTO nodes_fts(id, name, qualified_name, file_path, signature) VALUES (?, ?, ?, ?, ?)",
-            [
-                (
-                    r["id"],
-                    _fts_field(r["name"] or ""),
-                    _fts_field(r["qualified_name"] or ""),
-                    r["file_path"] or "",
-                    r["signature"] or "",
-                )
-                for r in rows
-            ],
-        )
-        self.conn.execute(
-            "INSERT INTO fts_map(file_path, fts_rowid) SELECT file_path, rowid FROM nodes_fts"
-        )
 
     def get_all_nodes_for_linking(self) -> list[dict[str, Any]]:
         rows = self.conn.execute(

@@ -6,7 +6,7 @@ import json
 import os
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from typing import Iterable
+from typing import Any, Iterable
 
 from agent_buddy.models import (
     Confidence,
@@ -306,17 +306,24 @@ class CodeIndexer:
                         bases_changed = True
                     elif new_bases_map:
                         old_imp_rows = store.conn.execute(
-                            "SELECT module_spec, imported_names_json, aliases_json FROM file_imports WHERE file_path = ? ORDER BY line",
+                            "SELECT module_spec, is_relative, relative_level, imported_names_json, aliases_json FROM file_imports WHERE file_path = ? ORDER BY id",
                             (rel_path,),
                         ).fetchall()
-                        # Compare against newly parsed imports below after upsert or directly here:
                         old_imps = [
-                            (r["module_spec"], r["imported_names_json"], r["aliases_json"])
+                            (
+                                r["module_spec"],
+                                int(r["is_relative"]),
+                                int(r["relative_level"]),
+                                r["imported_names_json"],
+                                r["aliases_json"],
+                            )
                             for r in old_imp_rows
                         ]
                         new_imps = [
                             (
                                 imp.module_spec,
+                                int(imp.is_relative),
+                                int(imp.relative_level),
                                 json.dumps(list(imp.imported_names)),
                                 json.dumps([list(a) for a in imp.aliases]),
                             )
