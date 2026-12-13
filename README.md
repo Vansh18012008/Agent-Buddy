@@ -78,11 +78,11 @@ agy mcp add agent-buddy /path/to/.venv/bin/python -m agent_buddy.cli serve /path
 Notes and Decisions are stored with the target `File` or `Symbol` content hash and optional `agent_name`/`session_id` provenance:
 
 ```bash
-.venv/bin/python -m agent_buddy.cli note-save db.sqlite "sym:app.py:foo:10" "Validates input" --agent agy
+.venv/bin/python -m agent_buddy.cli note-save db.sqlite "sym:app.py:foo" "Validates input" --agent agy
 .venv/bin/python -m agent_buddy.cli note-list db.sqlite
 .venv/bin/python -m agent_buddy.cli note-refresh db.sqlite note:abc123
 .venv/bin/python -m agent_buddy.cli note-supersede db.sqlite note:abc123 "Updated invariant"
-.venv/bin/python -m agent_buddy.cli decision-save db.sqlite "sym:app.py:foo:10" "Keep pure" "No I/O"
+.venv/bin/python -m agent_buddy.cli decision-save db.sqlite "sym:app.py:foo" "Keep pure" "No I/O"
 ```
 
 When code changes on re-index:
